@@ -1,0 +1,31 @@
+-- TYPE MISMATCH -- cases/LetAnnotationEscapeExtensible.elm:18:11
+
+The 1st argument to `check` is not what I expect:
+
+18|     check record
+              ^^^^^^
+This `record` value is a:
+
+    { foo : Int }
+
+But `check` needs the 1st argument to be:
+
+    { a | foo : Int }
+
+-- TYPE MISMATCH -- cases/LetAnnotationEscapeExtensible.elm:11:9
+
+The type annotation on `check` uses type variable `a`, which means ANY type can
+flow through:
+
+11|         check =
+            ^^^^^
+    { a | foo : Int } -> Bool
+
+But `check` depends on something from outside its definition whose type involves
+`a`, so `a` cannot be ANY type here.
+
+Hint: Remove `a` from this type annotation, or give the enclosing definition a
+type annotation that uses `a` too: an annotation shares its type variables with
+the annotations nested inside its definition.
+
+Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!

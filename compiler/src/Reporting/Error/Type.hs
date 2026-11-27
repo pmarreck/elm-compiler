@@ -45,6 +45,9 @@ data Error
   = BadExpr A.Region Category T.Type (Expected T.Type)
   | BadPattern A.Region PCategory T.Type (PExpected T.Type)
   | InfiniteType A.Region N.Name T.Type
+    -- The type variables of a definition's annotation that are still tied
+    -- to an enclosing definition after generalization, and the annotation.
+  | AnnotationTooGeneral A.Region N.Name T.Var [T.Var] T.Type
 
 
 
@@ -179,6 +182,9 @@ toReport source localizer err =
 
     InfiniteType region name overallType ->
       toInfiniteReport source localizer region name overallType
+
+    AnnotationTooGeneral region name var otherVars annotation ->
+      toTooGeneralReport source localizer region name var otherVars annotation
 
 
 
@@ -1633,3 +1639,46 @@ toInfiniteReport source localizer region name overallType =
               "to get unstuck!"
           ]
       )
+
+
+
+-- ANNOTATION TOO GENERAL
+
+
+toTooGeneralReport :: Code.Source -> L.Localizer -> A.Region -> N.Name -> T.Var -> [T.Var] -> T.Type -> Report.Report
+toTooGeneralReport source localizer region name firstVar otherVars annotation =
+  let
+    quoted = map (\var -> "`" ++ T.varToChars var ++ "`") (firstVar : otherVars)
+    -- How the variables are named as a phrase, as a subject and as an object.
+    (them, subject, object) =
+      case quoted of
+        [one] -> ("type variable " ++ one, one, one)
+        _ -> ("type variables " ++ commaList quoted, "they", commaList quoted)
+  in
+  Report.Report "TYPE MISMATCH" region [] $
+    Code.toSnippet source region Nothing
+      ( D.reflow $
+          "The type annotation on `" <> N.toChars name <> "` uses " <> them
+          <> ", which means ANY type can flow through:"
+      , D.stack $
+          [ D.indent 4 (D.dullyellow (T.toDoc localizer RT.None annotation))
+          , D.reflow $
+              "But `" <> N.toChars name <> "` depends on something from outside its\
+              \ definition whose type involves " <> object <> ", so " <> subject
+              <> " cannot be ANY type here."
+          , D.toSimpleHint $
+              "Remove " <> object <> " from this type annotation, or give the enclosing\
+              \ definition a type annotation that uses " <> object <> " too: an annotation\
+              \ shares its type variables with the annotations nested inside its definition."
+          , D.reflowLink "Read" "type-annotations" "for more advice!"
+          ]
+      )
+
+
+commaList :: [String] -> String
+commaList items =
+  case items of
+    [] -> ""
+    [one] -> one
+    [one, two] -> one ++ " and " ++ two
+    one : rest -> one ++ ", " ++ commaList rest

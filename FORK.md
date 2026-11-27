@@ -24,8 +24,16 @@ Its `main` branch is upstream `main` plus the changes below.
   is an argument of an unannotated function), upstream's solver crashed with
   `[rank = N]` and "thread blocked indefinitely in an MVar operation". This
   fork reports a TYPE MISMATCH with a hint explaining the cause and the two
-  fixes. Mismatch reports also name the variables of both sides together,
-  so two different variables no longer print with the same letter.
+  fixes. When the variable is tied through a structure instead (for example
+  `items : List a` where `items = unbox value` and `value : Box b`), the
+  error is reported against the definition once generalization reveals it.
+  Mismatch reports also name the variables of both sides together, so two
+  different variables no longer print with the same letter. This covers
+  elm/compiler #1639, #2001, #2013, #2014, #2077, #2100, #2185 and #2301.
+- **An ordinary type error no longer turns into a solver crash.** After a
+  mismatch, the check that an annotation's variables were generalized
+  crashed with `? [rank = 1]` and hid the error (elm/compiler #2066, #2146,
+  #2153). Variables already marked as errors are now skipped.
 - **Compile regression tests.** `tests/compile/run` compiles each program in
   `tests/compile/cases` and compares the compiler's report with the
   `.expected` file beside it; a program without one must compile. It runs in

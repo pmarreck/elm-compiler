@@ -1,0 +1,17 @@
+-- TYPE MISMATCH -- cases/LetAnnotationEscapeRecursive.elm:21:9
+
+The type annotation on `walk` uses type variable `a`, which means ANY type can
+flow through:
+
+21|         walk n =
+            ^^^^
+    Int -> List a
+
+But `walk` depends on something from outside its definition whose type involves
+`a`, so `a` cannot be ANY type here.
+
+Hint: Remove `a` from this type annotation, or give the enclosing definition a
+type annotation that uses `a` too: an annotation shares its type variables with
+the annotations nested inside its definition.
+
+Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!

@@ -675,11 +675,15 @@ recDefsHelp rtv defs bodyCon rigidInfo flexInfo =
                       , _bodyCon = exprCon
                       }
 
+              -- The header names the definition, so that a type variable of
+              -- its annotation that cannot be generalized is reported
+              -- against it. Its body is CTrue, so nothing else sees it.
               let (Info rigidVars rigidCons rigidHeaders) = rigidInfo
+              let defHeader = Map.singleton name (A.At region tipe)
               recDefsHelp rtv otherDefs bodyCon
                 ( Info
                     { _vars = Map.foldr (:) rigidVars newRigids
-                    , _cons = CLet (Map.elems newRigids) [] Map.empty defCon CTrue : rigidCons
+                    , _cons = CLet (Map.elems newRigids) [] defHeader defCon CTrue : rigidCons
                     , _headers = Map.insert name (A.At region tipe) rigidHeaders
                     }
                 )

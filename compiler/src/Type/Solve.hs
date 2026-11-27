@@ -189,8 +189,13 @@ solve env rank pools state constraint =
               Descriptor content nextRank mark copy
           MVector.write nextPools nextRank vars
 
-          -- run solver in next pool
-          locals <- traverse (A.traverse (typeToVariable nextRank nextPools)) header
+          -- run solver in next pool. A let with no body to scope over (the
+          -- annotation check of a recursive definition) uses its header only
+          -- to name the definition in errors, so it is not converted here.
+          locals <-
+            case subCon of
+              CTrue -> return Map.empty
+              _ -> traverse (A.traverse (typeToVariable nextRank nextPools)) header
           (State savedEnv mark errors) <-
             solve env nextRank nextPools state headerCon
 
@@ -203,13 +208,55 @@ solve env rank pools state constraint =
           MVector.write nextPools nextRank []
 
           -- check that things went well
-          mapM_ isGeneric rigids
+          checkedErrors <- checkGeneric rank pools header rigids errors
 
           let newEnv = Map.union env (Map.map A.toValue locals)
-          let tempState = State savedEnv finalMark errors
+          let tempState = State savedEnv finalMark checkedErrors
           newState <- solve newEnv rank nextPools tempState subCon
 
           foldM occurs newState (Map.toList locals)
+
+
+-- An annotation's type variables must be generalizable, because each stands
+-- for any type within its definition. One that an enclosing definition still
+-- reaches after generalization means the annotation claims more than the
+-- definition provides. The unifier catches direct cases (see
+-- Type.Unify.mergeRigid). A variable reached through the structure of an
+-- outer variable, such as `x : Maybe b` unified with an annotation's
+-- `Maybe a`, only shows up here, once generalization has adjusted ranks.
+--
+-- The annotation is converted for the report only when there is one.
+checkGeneric :: Int -> Pools -> Map.Map N.Name (A.Located Type) -> [Variable] -> [Error.Error] -> IO [Error.Error]
+checkGeneric rank pools header rigids errors =
+  do  stuck <- filterM isStuck rigids
+      if null stuck then return errors else
+        do  names <- traverse rigidName stuck
+            case ([ name | Just name <- names ], Map.toList header) of
+              (firstVar : otherVars, [(defName, A.At region tipe)]) ->
+                do  annotation <- Type.toErrorType =<< typeToVariable rank pools tipe
+                    return (Error.AnnotationTooGeneral region defName firstVar otherVars annotation : errors)
+
+              _ ->
+                -- Not an annotated definition (for example an effect
+                -- manager's map check): keep the crash and its details.
+                do  mapM_ isGeneric rigids
+                    return errors
+
+
+isStuck :: Variable -> IO Bool
+isStuck var =
+  do  (Descriptor content rank _ _) <- UF.get var
+      return (rank /= noRank && not (isError content))
+
+
+rigidName :: Variable -> IO (Maybe T.Var)
+rigidName var =
+  do  (Descriptor content _ _ _) <- UF.get var
+      return $
+        case content of
+          RigidVar name -> Just name
+          RigidSuper _ name -> Just name
+          _ -> Nothing
 
 
 -- Check that a variable has rank == noRank, meaning that it can be generalized.

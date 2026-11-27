@@ -17,9 +17,11 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 - [x] Acknowledge the briefing to quiet_depths with a plan and questions (done 2026-11-27 17:43 EST)
 - [x] Reduce the let-annotation Type.Solve crash to a single-file SSCCE and fix it: rigid variables escaping into an enclosing scope now report TYPE MISMATCH with a hint (done 2026-11-27 18:12 EST)
 - [ ] Benchmark every compiler fix against the previous build (wall time and allocations, 1 and 12 cores, real corpus plus generated size sweep) (owner requirement 2026-11-27; context: docs/plan_context/benchmarks.md)
-- [ ] Adopt performance-profile for ./bm and ./big_o with history outside the repo, before the remaining solver fixes
+- [ ] Adopt performance-profile for ./bm and ./big_o with history outside the repo, before the Num work
 - [ ] Profile the superlinear growth of one large module (allocation x2.6 from 800 to 1600 generated functions), present in upstream too
-- [ ] Reproduce and fix the related upstream type-solver issues (#2206, #2100, #1639, #2014, #2185, #2301, #2153, #2001, #2066, #2013, #2077, #2146, #2176, #1789)
+- [ ] Fix the hang when elm-stuff holds a truncated i.dat/o.dat (left by a crashed run): Bytes.Decode spins in Buffer.with instead of reporting a corrupt file; evidence preserved, needs a committed fixture
+- [x] Reproduce and fix the related upstream type-solver issues: fixed #1639, #2001, #2013, #2014, #2066, #2077, #2100, #2146, #2153, #2185, #2301 (each a tests/compile case); #2206 already fixed upstream (guard case added); #2176 is a different bug (next item); #1789 needs elm-ui and an attachment, not reproducible offline, same `? [rank = 1]` signature as the cascade fix (done 2026-11-27 18:38 EST)
+- [ ] Report an extensible record alias instantiated with a non-record extension (`{ () | data : a }`) instead of crashing in toAnnotation (elm/compiler #2176)
 - [ ] Keep stock Elm semantics by default: a project switching to the fork for bug fixes must not break or change behavior (owner requirement 2026-11-27; context: docs/plan_context/quiet-depths-briefing.md)
 - [ ] Allow kernel JavaScript only in the fork's own Num package, never in applications or other packages (owner direction 2026-11-27)
 - [ ] Level 1: kernel-backed opaque Num package (mantissa and exponent, no NaN or Infinity, deterministic transcendentals)

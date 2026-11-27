@@ -71,3 +71,37 @@ core counts here; in the first run the multicore figure moved the other
 way, so this reads as noise from parallel module compilation rather than an
 effect of a change that only runs at generalization. Growth per doubling is
 unchanged (×1.617, ×2.057, ×2.597).
+
+## Escapes found at generalization (2026-11-27)
+
+Baseline `f6a27629`. The first candidate gave each recursive annotated
+definition's check a header naming the definition, converted eagerly like
+any other `let` header. That cost a consistent 0.21–0.34% more allocation
+on `gen` (every size, both core counts) and looked about 7% slower at the
+smallest one-core sizes: a constant factor, growth unchanged. The header is
+only needed to name the definition in an error, so the committed version
+skips converting it when the `let` has no body and converts the annotation
+only when reporting.
+
+Committed version, 5 samples each; medians:
+
+| workload | cores | wall ratio | allocation ratio | peak memory |
+|---|---|---|---|---|
+| gen 200 | 1 | 1.005 | 1.0008 | same |
+| gen 400 | 1 | 1.037 | 1.0004 | same |
+| gen 800 | 1 | 1.000 | 1.0003 | same |
+| gen 1600 | 1 | 0.982 | 1.0002 | same |
+| gen 200 | 12 | 0.995 | 1.0000 | same |
+| gen 400 | 12 | 0.996 | 1.0001 | same |
+| gen 800 | 12 | 1.009 | 1.0002 | same |
+| gen 1600 | 12 | 1.033 | 1.0002 | same |
+| qd | 1 | 0.994 | 1.0043 | 19.7 vs 19.0 MiB |
+| qd | 12 | 0.974 | 0.9927 | same |
+| reactor | 1 | 0.975 | 1.0004 | same |
+| reactor | 12 | 0.980 | 1.0007 | same |
+
+The remaining `gen` cost is at most 0.08% allocation (the header map and
+one pass over each definition's rigid variables); wall ratios sit inside
+the sample ranges and growth per doubling is unchanged (×1.617, ×2.056,
+×2.597). `qd` allocation moved +0.4% on one core and −0.7% on twelve, the
+same parallel-compilation noise seen before.

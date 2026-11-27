@@ -1,0 +1,17 @@
+-- TYPE MISMATCH -- cases/LetAnnotationEscapeStructurePlural.elm:20:9
+
+The type annotation on `pairs` uses type variables `a` and `b`, which means ANY
+type can flow through:
+
+20|         pairs =
+            ^^^^^
+    List ( a, b )
+
+But `pairs` depends on something from outside its definition whose type involves
+`a` and `b`, so they cannot be ANY type here.
+
+Hint: Remove `a` and `b` from this type annotation, or give the enclosing
+definition a type annotation that uses `a` and `b` too: an annotation shares its
+type variables with the annotations nested inside its definition.
+
+Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!
