@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The project's single test entry point. Every check is a Nix derivation, so
+# this runs exactly what CI runs: the compiler build, the smoke test and the
+# generated-expression check.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+exec nix flake check --print-build-logs "$@"

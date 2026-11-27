@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Regenerates the Nix expressions derived from elm.cabal and reactor/elm.json,
+# using the tools from this flake's pinned nixpkgs. Run it after changing
+# either file; the flake's checks fail until you do. Hashing the reactor's
+# Elm packages downloads them.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$root"
+
+run() {
+	nix run --inputs-from "$root" "nixpkgs#$1" -- "${@:2}"
+}
+
+run cabal2nix . > nix/elm.nix.new
+mv nix/elm.nix.new nix/elm.nix
+
+(cd reactor && run elm2nix convert) > nix/reactor-elm-srcs.nix.new
+mv nix/reactor-elm-srcs.nix.new nix/reactor-elm-srcs.nix
+
+# nix/ansi-wl-pprint.nix pins the release elm.cabal's `ansi-wl-pprint < 1`
+# needs. It was written with `cabal2nix cabal://ansi-wl-pprint-0.6.8.1`.
