@@ -112,6 +112,33 @@ Whatever is chosen, a test should run every core function with a `number` or
 
 Also open: how number literals are typed.
 
+## Compatibility: stock Elm by default
+
+Owner requirement (2026-11-27): a project that switches to this fork for its
+bug fixes must not break or change behavior. Standard Elm number semantics
+stay the default.
+
+Proposed design (awaiting the owner's confirmation):
+
+- **`Int` and `Float` never change meaning.** A project-wide switch that
+  reinterpreted `Float` would also change every dependency's arithmetic, and
+  it cannot deliver `Num`'s main property: total functions with partiality in
+  the types. `Basics.(/)` returns `Float`, so a `Num` division that returns
+  `Maybe` cannot sit behind the same signature without breaking existing code.
+- **`Num` is opt-in by use.** It is a separate type in the fork's own package;
+  a project that never imports it compiles exactly as before.
+- **A switch selects `Num`'s lowering, not Elm's numbers.** Kernel JavaScript
+  or WASM is a backend choice that only affects code using `Num`.
+- **Fork changes fall into three classes.** Fixes that turn a compiler crash
+  into a diagnostic change no valid program, so they are on by default. Changes
+  to the runtime behavior of stock types (NaN in comparisons, `x == 0` under
+  `--optimize`, `//` wrapping) change observable output, so they are opt-in and
+  off by default. New features (`Num`, its operators) are opt-in by use.
+- **Where the configuration lives is open.** elm.json is read by other tools
+  (elm-review, elm-test, editors), so a new field may need checking against
+  them; a compiler flag is simpler but makes output depend on how the compiler
+  was invoked.
+
 ## 4. WASM measurement
 
 Stock Elm cannot call WASM synchronously; the fork can. Measure `Num`

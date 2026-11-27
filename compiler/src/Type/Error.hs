@@ -40,6 +40,9 @@ data Type
   | Error
   | FlexVar T.Var
   | FlexSuper Super T.Var
+    -- A flexible variable from an enclosing definition that a rigid
+    -- variable of an inner annotation would have escaped into.
+  | OuterVar T.Var
   | RigidVar T.Var
   | RigidSuper Super T.Var
   | Type ModuleName.Canonical T.Name [Type]
@@ -91,6 +94,7 @@ toDoc localizer ctx tipe =
     Error          -> "?"
     FlexVar x      -> D.fromVar x
     FlexSuper _ x  -> D.fromVar x
+    OuterVar x     -> D.fromVar x
     RigidVar x     -> D.fromVar x
     RigidSuper _ x -> D.fromVar x
 
@@ -174,6 +178,7 @@ data Problem
   | ArityMismatch Int Int
   | BadFlexSuper Direction Super T.Var Type
   | BadRigidVar T.Var Type
+  | RigidEscape T.Var
   | BadRigidSuper Super T.Var Type
   | FieldTypo N.Name [N.Name]
   | FieldsMissing [N.Name]
@@ -235,6 +240,16 @@ toDiff localizer ctx tipe1 tipe2 =
     (FlexSuper _  x, FlexSuper _  y) | x == y -> same localizer ctx tipe1
     (RigidVar     x, RigidVar     y) | x == y -> same localizer ctx tipe1
     (RigidSuper _ x, RigidSuper _ y) | x == y -> same localizer ctx tipe1
+
+    (OuterVar     x, OuterVar     y) | x == y -> same localizer ctx tipe1
+
+    (OuterVar _, RigidVar     x) -> rigidEscape localizer ctx tipe1 tipe2 x
+    (OuterVar _, RigidSuper _ x) -> rigidEscape localizer ctx tipe1 tipe2 x
+    (RigidVar     x, OuterVar _) -> rigidEscape localizer ctx tipe1 tipe2 x
+    (RigidSuper _ x, OuterVar _) -> rigidEscape localizer ctx tipe1 tipe2 x
+
+    (OuterVar _, _         ) -> similar localizer ctx tipe1 tipe2
+    (_         , OuterVar _) -> similar localizer ctx tipe1 tipe2
 
     (FlexVar _, _        ) -> similar localizer ctx tipe1 tipe2
     (_        , FlexVar _) -> similar localizer ctx tipe1 tipe2
@@ -383,6 +398,16 @@ similar localizer ctx t1 t2 =
 different :: a -> a -> Bag.Bag Problem -> Diff a
 different a b problems =
   Diff a b (Different problems)
+
+
+-- The rigid variable `rigid` from an inner annotation met a variable whose
+-- type is fixed by an enclosing definition.
+rigidEscape :: L.Localizer -> RT.Context -> Type -> Type -> T.Var -> Diff D.Doc
+rigidEscape localizer ctx t1 t2 rigid =
+  different
+    (D.dullyellow (toDoc localizer ctx t1))
+    (D.dullyellow (toDoc localizer ctx t2))
+    (Bag.one (RigidEscape rigid))
 
 
 isSimilar :: Diff a -> Bool

@@ -31,9 +31,8 @@ unify :: Variable -> Variable -> IO Answer
 unify v1 v2 =
   case guardedUnify v1 v2 of
     Unify k ->
-      k [] onSuccess $ \vars () ->
-        do  t1 <- Type.toErrorType v1
-            t2 <- Type.toErrorType v2
+      k [] onSuccess $ \vars failure ->
+        do  (t1, t2) <- Type.toErrorTypes (escapedVariable failure) v1 v2
             UF.union v1 v2 errorDescriptor
             return (Err vars t1 t2)
 
@@ -50,6 +49,33 @@ errorDescriptor =
 
 
 
+-- FAILURES
+
+
+-- Why unification failed. When a rigid variable would escape its scope (see
+-- mergeRigid), the report marks the flexible variable from the enclosing
+-- definition, so it can explain the problem instead of showing two type
+-- variables that look compatible.
+data Failure
+  = Mismatch
+  | Escape Variable
+
+
+-- Keeps the first escape, because it explains the error better than a
+-- mismatch found while unifying the rest of the type.
+instance Semigroup Failure where
+  (<>) Mismatch later = later
+  (<>) escape _ = escape
+
+
+escapedVariable :: Failure -> Maybe Variable
+escapedVariable failure =
+  case failure of
+    Mismatch -> Nothing
+    Escape var -> Just var
+
+
+
 -- CPS UNIFIER
 
 
@@ -57,7 +83,7 @@ newtype Unify a =
   Unify (forall r.
     [Variable]
     -> ([Variable] -> a -> IO r)
-    -> ([Variable] -> () -> IO r)
+    -> ([Variable] -> Failure -> IO r)
     -> IO r
   )
 
@@ -117,8 +143,13 @@ register mkVar =
 
 mismatch :: Unify a
 mismatch =
+  failWith Mismatch
+
+
+failWith :: Failure -> Unify a
+failWith failure =
   Unify $ \vars _ err ->
-    err vars ()
+    err vars failure
 
 
 
@@ -148,6 +179,30 @@ merge (Context var1 (Descriptor _ rank1 _ _) var2 (Descriptor _ rank2 _ _)) cont
   Unify $ \vars ok _ ->
     ok vars =<<
       UF.union var1 var2 (Descriptor content (min rank1 rank2) noMark Nothing)
+
+
+-- A rigid variable comes from a type annotation and stands for any type
+-- within the definition that annotation belongs to, so it has that
+-- definition's rank. A flexible variable of lower rank belongs to an enclosing
+-- definition. Merging the two would let the rigid variable escape its scope:
+-- the annotation claims a generality the definition does not have, as in
+--
+--     f x =
+--       let
+--         y : a
+--         y = x
+--       in
+--       y
+--
+-- where `a` would become the type of `x`. That is a type error. Without this
+-- check the solver later finds `a` cannot be generalized and crashes.
+--
+-- The context's first variable is the rigid one.
+mergeRigid :: Context -> Content -> Unify ()
+mergeRigid context@(Context _ (Descriptor _ rigidRank _ _) flexVar (Descriptor _ flexRank _ _)) rigidContent =
+  if flexRank /= noRank && flexRank < rigidRank
+    then failWith (Escape flexVar)
+    else merge context rigidContent
 
 
 fresh :: Context -> Content -> Unify Variable
@@ -229,10 +284,10 @@ unifyFlex context content otherContent =
         merge context otherContent
 
     RigidVar _ ->
-        merge context otherContent
+        mergeRigid (reorient context) otherContent
 
     RigidSuper _ _ ->
-        merge context otherContent
+        mergeRigid (reorient context) otherContent
 
     Alias _ _ _ _ ->
         merge context otherContent
@@ -249,13 +304,13 @@ unifyRigid :: Context -> Maybe SuperType -> Content -> Content -> Unify ()
 unifyRigid context maybeSuper content otherContent =
   case otherContent of
     FlexVar _ ->
-        merge context content
+        mergeRigid context content
 
     FlexSuper otherSuper _ ->
         case maybeSuper of
           Just super ->
             if combineRigidSupers super otherSuper then
-              merge context content
+              mergeRigid context content
             else
               mismatch
 
@@ -293,7 +348,7 @@ unifyFlexSuper context super content otherContent =
 
     RigidSuper otherSuper _ ->
         if combineRigidSupers otherSuper super then
-            merge context otherContent
+            mergeRigid (reorient context) otherContent
         else
             mismatch
 
@@ -430,7 +485,7 @@ comparableOccursCheck (Context _ _ var _) =
   Unify $ \vars ok err ->
     do  hasOccurred <- Occurs.occurs var
         if hasOccurred
-          then err vars ()
+          then err vars Mismatch
           else ok vars ()
 
 
@@ -482,7 +537,7 @@ unifyAlias context home name args realVar otherContent =
       merge context Error
 
 
-unifyAliasArgs :: [Variable] -> Context -> [(T.Var,Variable)] -> [(T.Var,Variable)] -> ([Variable] -> () -> IO r) -> ([Variable] -> () -> IO r) -> IO r
+unifyAliasArgs :: [Variable] -> Context -> [(T.Var,Variable)] -> [(T.Var,Variable)] -> ([Variable] -> () -> IO r) -> ([Variable] -> Failure -> IO r) -> IO r
 unifyAliasArgs vars context args1 args2 ok err =
   case args1 of
     (_,arg1):others1 ->
@@ -492,10 +547,14 @@ unifyAliasArgs vars context args1 args2 ok err =
             Unify k ->
               k vars
                 (\vs () -> unifyAliasArgs vs context others1 others2 ok err)
-                (\vs () -> unifyAliasArgs vs context others1 others2 err err)
+                (\vs failure ->
+                    unifyAliasArgs vs context others1 others2
+                      (\vs1 () -> err vs1 failure)
+                      (\vs1 later -> err vs1 (failure <> later))
+                )
 
         _ ->
-          err vars ()
+          err vars Mismatch
 
     [] ->
       case args2 of
@@ -503,7 +562,7 @@ unifyAliasArgs vars context args1 args2 ok err =
           ok vars ()
 
         _ ->
-          err vars ()
+          err vars Mismatch
 
 
 
@@ -587,7 +646,7 @@ unifyStructure context flatType content otherContent =
 -- UNIFY ARGS
 
 
-unifyArgs :: [Variable] -> Context -> [Variable] -> [Variable] -> ([Variable] -> () -> IO r) -> ([Variable] -> () -> IO r) -> IO r
+unifyArgs :: [Variable] -> Context -> [Variable] -> [Variable] -> ([Variable] -> () -> IO r) -> ([Variable] -> Failure -> IO r) -> IO r
 unifyArgs vars context args1 args2 ok err =
   case args1 of
     arg1:others1 ->
@@ -597,10 +656,14 @@ unifyArgs vars context args1 args2 ok err =
             Unify k ->
               k vars
                 (\vs () -> unifyArgs vs context others1 others2 ok err)
-                (\vs () -> unifyArgs vs context others1 others2 err err)
+                (\vs failure ->
+                    unifyArgs vs context others1 others2
+                      (\vs1 () -> err vs1 failure)
+                      (\vs1 later -> err vs1 (failure <> later))
+                )
 
         _ ->
-          err vars ()
+          err vars Mismatch
 
     [] ->
       case args2 of
@@ -608,7 +671,7 @@ unifyArgs vars context args1 args2 ok err =
           ok vars ()
 
         _ ->
-          err vars ()
+          err vars Mismatch
 
 
 
@@ -652,20 +715,26 @@ unifyRecord context (RecordStructure fields1 ext1) (RecordStructure fields2 ext2
 
 unifySharedFields :: Context -> Map.Map N.Name (Variable, Variable) -> Map.Map N.Name Variable -> Variable -> Unify ()
 unifySharedFields context sharedFields otherFields ext =
-  do  matchingFields <- Map.traverseMaybeWithKey unifyField sharedFields
-      if Map.size sharedFields == Map.size matchingFields
-        then merge context (Structure (Record1 (Map.union matchingFields otherFields) ext))
-        else mismatch
+  do  results <- Map.traverseWithKey unifyField sharedFields
+      let (failures, matchingFields) = Map.mapEither id results
+      case Map.elems failures of
+        [] ->
+          merge context (Structure (Record1 (Map.union matchingFields otherFields) ext))
+
+        failure : others ->
+          failWith (foldl (<>) failure others)
 
 
-unifyField :: N.Name -> (Variable, Variable) -> Unify (Maybe Variable)
+-- Every field is unified even after one fails, so the error can mention them
+-- all; the failure is kept so that an escape is still reported as one.
+unifyField :: N.Name -> (Variable, Variable) -> Unify (Either Failure Variable)
 unifyField _ (actual, expected) =
   Unify $ \vars ok _ ->
     case subUnify actual expected of
       Unify k ->
         k vars
-          (\vs () -> ok vs (Just actual))
-          (\vs () -> ok vs Nothing)
+          (\vs () -> ok vs (Right actual))
+          (\vs failure -> ok vs (Left failure))
 
 
 

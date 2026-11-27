@@ -448,6 +448,7 @@ problemToHint problem =
         T.Infinite       -> []
         T.Error          -> []
         T.FlexVar _      -> []
+        T.OuterVar _     -> []
         T.FlexSuper s _  -> badFlexFlexSuper super s
         T.RigidVar y     -> badRigidVar y (toASuperThing super)
         T.RigidSuper s _ -> badRigidSuper s (toASuperThing super)
@@ -464,6 +465,7 @@ problemToHint problem =
         T.Infinite       -> []
         T.Error          -> []
         T.FlexVar _      -> []
+        T.OuterVar _     -> []
         T.FlexSuper s _  -> badRigidVar x (toASuperThing s)
         T.RigidVar y     -> badDoubleRigid x y
         T.RigidSuper _ y -> badDoubleRigid x y
@@ -480,6 +482,7 @@ problemToHint problem =
         T.Infinite       -> []
         T.Error          -> []
         T.FlexVar _      -> []
+        T.OuterVar _     -> []
         T.FlexSuper s _  -> badRigidSuper super (toASuperThing s)
         T.RigidVar y     -> badDoubleRigid x y
         T.RigidSuper _ y -> badDoubleRigid x y
@@ -489,6 +492,19 @@ problemToHint problem =
         T.Pair _ _       -> badRigidSuper super "a tuple"
         T.Triple _ _ _   -> badRigidSuper super "a tuple"
         T.Alias _ n _ _  -> badRigidSuper super ("a `" ++ T.nameToChars n ++ "` value")
+
+    T.RigidEscape x ->
+      [ D.toSimpleHint $
+          "Your type annotation uses type variable `" ++ T.varToChars x ++
+          "` which means ANY type of value can flow through. But your code connects `"
+          ++ T.varToChars x ++ "` to a type that an enclosing definition fixes, such as\
+          \ the type of one of its arguments, so it cannot be ANY type here. Remove `"
+          ++ T.varToChars x ++ "` from this type annotation, or give the enclosing\
+          \ definition a type annotation that uses `" ++ T.varToChars x ++ "` too:\
+          \ an annotation shares its type variables with the annotations nested\
+          \ inside its definition."
+      , D.reflowLink "Read" "type-annotations" "for more advice!"
+      ]
 
     T.FieldsMissing fields ->
       case map (D.green . D.fromName) fields of

@@ -26,17 +26,19 @@ scratch="$(mktemp -d)"
 trap 'rm -r -- "$scratch"' EXIT
 
 # One report as text: a heading per problem with its file and position, then
-# the message without colors.
+# the message without colors, with a blank line between problems.
 render() {
 	jq -r '
 		def text: [.[] | if type == "string" then . else .string end] | join("");
 		def where: sub("^.*/cases/"; "cases/");
-		if .type == "compile-errors" then
-			.errors[] | .path as $path | .problems[] |
-			"-- \(.title) -- \($path | where):\(.region.start.line):\(.region.start.column)\n\n\(.message | text)\n"
-		else
-			"-- \(.title) -- \(.path // "")\n\n\(.message | text)\n"
-		end
+		[
+			if .type == "compile-errors" then
+				.errors[] | .path as $path | .problems[] |
+				"-- \(.title) -- \($path | where):\(.region.start.line):\(.region.start.column)\n\n\(.message | text)"
+			else
+				"-- \(.title) -- \(.path // "")\n\n\(.message | text)"
+			end
+		] | join("\n\n")
 	' "$1"
 }
 

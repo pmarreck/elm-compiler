@@ -1,0 +1,22 @@
+-- TYPE MISMATCH -- cases/LetAnnotationEscape.elm:12:13
+
+Something is off with the body of the `y` definition:
+
+12|             x
+                ^
+This `x` value is a:
+
+    b
+
+But the type annotation on `y` says it should be:
+
+    a
+
+Hint: Your type annotation uses type variable `a` which means ANY type of value
+can flow through. But your code connects `a` to a type that an enclosing
+definition fixes, such as the type of one of its arguments, so it cannot be ANY
+type here. Remove `a` from this type annotation, or give the enclosing
+definition a type annotation that uses `a` too: an annotation shares its type
+variables with the annotations nested inside its definition.
+
+Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!

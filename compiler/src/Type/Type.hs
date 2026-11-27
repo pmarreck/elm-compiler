@@ -24,6 +24,7 @@ module Type.Type
   , nameToRigid
   , toAnnotation
   , toErrorType
+  , toErrorTypes
   )
   where
 
@@ -298,7 +299,7 @@ toSuper (T.Var _ c) =
 toAnnotation :: Variable -> IO Can.Annotation
 toAnnotation variable =
   do  userNames <- getVarNames variable Map.empty
-      (tipe, NameState freeVars _ _ _ _ _) <-
+      (tipe, NameState freeVars _ _ _ _ _ _) <-
         State.runStateT (variableToCanType variable) (makeNameState userNames)
       return $ Can.Forall freeVars tipe
 
@@ -404,6 +405,19 @@ toErrorType variable =
       State.evalStateT (variableToErrorType variable) (makeNameState userNames)
 
 
+-- Converts the two sides of a failed unification. Their variables are named
+-- together, so a fresh name on one side cannot repeat a name on the other.
+-- `escaped` is the flexible variable a rigid variable would have escaped
+-- into, when that is why unification failed; it becomes an ET.OuterVar.
+toErrorTypes :: Maybe Variable -> Variable -> Variable -> IO (ET.Type, ET.Type)
+toErrorTypes escaped var1 var2 =
+  do  names1 <- getVarNames var1 Map.empty
+      names <- getVarNames var2 names1
+      State.evalStateT
+        ((,) <$> variableToErrorType var1 <*> variableToErrorType var2)
+        ((makeNameState names) { _escaped = escaped })
+
+
 variableToErrorType :: Variable -> StateT NameState IO ET.Type
 variableToErrorType variable =
   do  descriptor <- liftIO $ UF.get variable
@@ -426,24 +440,30 @@ contentToErrorType variable content =
         termToErrorType term
 
     FlexVar maybeName ->
-      case maybeName of
-        Just name ->
-          return (ET.FlexVar name)
+      do  name <-
+            case maybeName of
+              Just name ->
+                return name
 
-        Nothing ->
-          do  name <- getFreshVarName
-              liftIO $ UF.modify variable (\desc -> desc { _content = FlexVar (Just name) })
-              return (ET.FlexVar name)
+              Nothing ->
+                do  name <- getFreshVarName
+                    liftIO $ UF.modify variable (\desc -> desc { _content = FlexVar (Just name) })
+                    return name
+          outer <- isEscaped variable
+          return (if outer then ET.OuterVar name else ET.FlexVar name)
 
     FlexSuper super maybeName ->
-      case maybeName of
-        Just name ->
-          return (ET.FlexSuper (superToSuper super) name)
+      do  name <-
+            case maybeName of
+              Just name ->
+                return name
 
-        Nothing ->
-          do  name <- getFreshSuperName super
-              liftIO $ UF.modify variable (\desc -> desc { _content = FlexSuper super (Just name) })
-              return (ET.FlexSuper (superToSuper super) name)
+              Nothing ->
+                do  name <- getFreshSuperName super
+                    liftIO $ UF.modify variable (\desc -> desc { _content = FlexSuper super (Just name) })
+                    return name
+          outer <- isEscaped variable
+          return (if outer then ET.OuterVar name else ET.FlexSuper (superToSuper super) name)
 
     RigidVar name ->
         return (ET.RigidVar name)
@@ -458,6 +478,14 @@ contentToErrorType variable content =
 
     Error ->
         return ET.Error
+
+
+isEscaped :: Variable -> StateT NameState IO Bool
+isEscaped variable =
+  do  escaped <- State.gets _escaped
+      case escaped of
+        Nothing -> return False
+        Just var -> liftIO (UF.equivalent variable var)
 
 
 superToSuper :: SuperType -> ET.Super
@@ -523,12 +551,13 @@ data NameState =
     , _comparables :: Int
     , _appendables :: Int
     , _compAppends :: Int
+    , _escaped :: Maybe Variable
     }
 
 
 makeNameState :: Map.Map T.Var Variable -> NameState
 makeNameState taken =
-  NameState (Map.map (const ()) taken) 0 0 0 0 0
+  NameState (Map.map (const ()) taken) 0 0 0 0 0 Nothing
 
 
 

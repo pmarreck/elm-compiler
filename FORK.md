@@ -18,6 +18,19 @@ Its `main` branch is upstream `main` plus the changes below.
   each push. Upstream's GitHub Actions workflows (automatic issue and pull
   request comments) and its Travis release job are removed, and Actions is
   disabled for this repository, so upstream automation never runs here.
+- **Type annotations in `let` that claim too much report an error instead of
+  crashing.** When an annotation inside a `let` names a type variable that
+  the enclosing definition fixes (for example `y : a` where `y = x` and `x`
+  is an argument of an unannotated function), upstream's solver crashed with
+  `[rank = N]` and "thread blocked indefinitely in an MVar operation". This
+  fork reports a TYPE MISMATCH with a hint explaining the cause and the two
+  fixes. Mismatch reports also name the variables of both sides together,
+  so two different variables no longer print with the same letter.
+- **Compile regression tests.** `tests/compile/run` compiles each program in
+  `tests/compile/cases` and compares the compiler's report with the
+  `.expected` file beside it; a program without one must compile. It runs in
+  `./test` and CI. `tests/compile/run --update ELM` rewrites the expected
+  reports after an intended message change.
 - **ansi-terminal 1.1.** `Reporting.Doc` handles the underline modes added in
   ansi-terminal 1.1. This is the patch nixpkgs applies to its Elm build.
 
