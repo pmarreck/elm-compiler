@@ -3,3 +3,4 @@
 packages.x86_64-linux.default
 checks.x86_64-linux.smoke
 checks.x86_64-linux.generated
+checks.x86_64-linux.compile

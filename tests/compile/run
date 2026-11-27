@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Compiles every tests/compile/cases/<Name>.elm on its own and checks the
+# compiler's report against cases/<Name>.expected. A case without an
+# .expected file must compile. Any output that is not a well-formed report,
+# such as a compiler crash, fails the case.
+#
+# Usage: tests/compile/run [--update] [ELM]
+#
+# ELM defaults to `elm` on PATH. ELM_HOME must hold the pinned packages, as
+# `nix develop` and the Nix check arrange. --update rewrites the .expected
+# file of every case that reports errors; review the diff before committing.
+set -euo pipefail
+
+update=0
+if [ "${1:-}" = --update ]; then
+	update=1
+	shift
+fi
+elm="${1:-elm}"
+case "$elm" in
+	*/*) elm="$(cd "$(dirname "$elm")" && pwd -P)/$(basename "$elm")" ;;
+esac
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+scratch="$(mktemp -d)"
+trap 'rm -r -- "$scratch"' EXIT
+
+# One report as text: a heading per problem with its file and position, then
+# the message without colors.
+render() {
+	jq -r '
+		def text: [.[] | if type == "string" then . else .string end] | join("");
+		def where: sub("^.*/cases/"; "cases/");
+		if .type == "compile-errors" then
+			.errors[] | .path as $path | .problems[] |
+			"-- \(.title) -- \($path | where):\(.region.start.line):\(.region.start.column)\n\n\(.message | text)\n"
+		else
+			"-- \(.title) -- \(.path // "")\n\n\(.message | text)\n"
+		end
+	' "$1"
+}
+
+failures=0
+count=0
+for source in cases/*.elm; do
+	name="$(basename "$source" .elm)"
+	expected="cases/$name.expected"
+	count=$((count + 1))
+
+	if "$elm" make "$source" --output=/dev/null --report=json >"$scratch/stdout" 2>"$scratch/report"; then
+		if [ -f "$expected" ]; then
+			echo "FAIL $name: compiled, but $expected expects errors" >&2
+			failures=$((failures + 1))
+		fi
+		continue
+	fi
+
+	if ! render "$scratch/report" >"$scratch/actual" 2>/dev/null; then
+		echo "FAIL $name: the compiler did not produce a report:" >&2
+		cat "$scratch/stdout" "$scratch/report" >&2
+		failures=$((failures + 1))
+		continue
+	fi
+
+	if [ "$update" = 1 ]; then
+		cp "$scratch/actual" "$expected"
+	elif [ ! -f "$expected" ]; then
+		echo "FAIL $name: reported errors, but has no $expected:" >&2
+		cat "$scratch/actual" >&2
+		failures=$((failures + 1))
+	elif ! diff -u "$expected" "$scratch/actual" >&2; then
+		echo "FAIL $name: the report differs from $expected" >&2
+		failures=$((failures + 1))
+	fi
+done
+
+if [ "$count" = 0 ]; then
+	echo "no cases found in tests/compile/cases" >&2
+	exit 1
+fi
+if [ "$failures" != 0 ]; then
+	echo "$failures of $count compile cases failed" >&2
+	exit 1
+fi
+echo "all $count compile cases passed"

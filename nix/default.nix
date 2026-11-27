@@ -92,6 +92,10 @@ let
     elmJson = ./smoke/elm.json;
     exact = false;
   };
+  compileTestsElmJson = requireProject {
+    elmJson = ../tests/compile/elm.json;
+    exact = false;
+  };
 
   # registry.dat is the compiler's package index. It is generated from the
   # pinned sources instead of committed, so it cannot drift from them. This
@@ -119,11 +123,59 @@ let
         ./registry-dat < "$packagesPath" > "$out"
       '';
 
-  # Shell snippet that lays out an offline ELM_HOME in the current directory.
-  elmHome = pkgs.elmPackages.fetchElmDeps {
-    elmPackages = reactorSources;
-    elmVersion = version;
-    inherit registryDat;
+  # Each pinned Elm package, unpacked from its GitHub release archive.
+  elmPackageTrees = lib.mapAttrs (
+    name: info:
+    pkgs.stdenvNoCC.mkDerivation {
+      name = "${lib.replaceStrings [ "/" ] [ "-" ] name}-${info.version}";
+      src = pkgs.fetchurl {
+        url = "https://github.com/${name}/archive/${info.version}.tar.gz";
+        inherit (info) sha256;
+      };
+      dontConfigure = true;
+      dontBuild = true;
+      installPhase = ''cp -r . "$out"'';
+    }
+  ) reactorSources;
+
+  # Shell snippet that lays out an offline package cache in ./.elm and points
+  # ELM_HOME at it. `placeTree tree dir` puts one package's tree at dir and
+  # `placeFile file path` puts registry.dat at path. The compiler writes build
+  # artifacts into each package's directory, so dir must end up writable.
+  layoutElmHome =
+    { placeTree, placeFile }:
+    let
+      packages = "$ELM_HOME/${version}/packages";
+    in
+    ''
+      export ELM_HOME="$PWD/.elm"
+      mkdir -p "${packages}"
+    ''
+    + lib.concatStrings (
+      lib.mapAttrsToList (name: tree: ''
+        mkdir -p "${packages}/${name}"
+        ${placeTree tree "${packages}/${name}/${reactorSources.${name}.version}"}
+      '') elmPackageTrees
+    )
+    + placeFile registryDat "${packages}/registry.dat";
+
+  # Inside a derivation: writable copies.
+  elmHome = layoutElmHome {
+    placeTree = tree: dir: ''
+      cp -R ${tree} "${dir}"
+      chmod -R u+w "${dir}"
+    '';
+    placeFile = file: path: ''cp ${file} "${path}"'';
+  };
+
+  # In the development shell: a real directory per package whose entries link
+  # into the store, so the store is read in place and artifacts can be added.
+  elmHomeLinks = layoutElmHome {
+    placeTree = tree: dir: ''
+      mkdir -p "${dir}"
+      for entry in ${tree}/*; do ln -s "$entry" "${dir}/"; done
+    '';
+    placeFile = file: path: ''ln -s ${file} "${path}"'';
   };
 
   haskellPackages = pkgs.haskell.packages.ghc98.override {
@@ -174,6 +226,19 @@ in
       pkgs.elm2nix
       pkgs.nodejs
     ];
+    # `cabal build` compiles the reactor's Elm front end through Template
+    # Haskell, so it needs the same offline package cache as the Nix build.
+    # Lay it out in ./.elm (ignored by Git) when the shell starts at the
+    # repository root, and point ELM_HOME there. Delete .elm to refresh it
+    # after the pinned packages change.
+    shellHook = ''
+      if [ -f elm.cabal ]; then
+        if [ ! -e .elm/${version}/packages/registry.dat ]; then
+          ( ${elmHomeLinks} )
+        fi
+        export ELM_HOME="$PWD/.elm"
+      fi
+    '';
   };
 
   checks = {
@@ -223,6 +288,26 @@ in
             exit 1
           fi
 
+          touch "$out"
+        '';
+
+    # Compiles each program in tests/compile/cases and compares the reports
+    # with the expected ones; programs without an expected report must
+    # compile. A compiler crash fails the check.
+    compile =
+      pkgs.runCommand "elm-compile-tests"
+        {
+          nativeBuildInputs = [
+            elm
+            pkgs.jq
+          ];
+        }
+        ''
+          ${elmHome}
+          cp -r ${../tests/compile} tests
+          chmod -R u+w tests
+          cp ${compileTestsElmJson} tests/elm.json
+          bash tests/run elm
           touch "$out"
         '';
 
