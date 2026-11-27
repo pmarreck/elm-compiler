@@ -362,6 +362,9 @@ isUnderline underlining =
   case underlining of
     Ansi.SingleUnderline -> True
     Ansi.DoubleUnderline -> False
+    Ansi.CurlyUnderline -> False
+    Ansi.DottedUnderline -> False
+    Ansi.DashedUnderline -> False
     Ansi.NoUnderline -> False
 
 
@@ -369,6 +372,9 @@ toColor :: Ansi.ConsoleLayer -> Ansi.ColorIntensity -> Ansi.Color -> Maybe Color
 toColor layer intensity color =
   case layer of
     Ansi.Background ->
+      Nothing
+
+    Ansi.Underlining ->
       Nothing
 
     Ansi.Foreground ->
