@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# A damaged elm-stuff cache must never hang the compiler. Builds a small
+# project, then for each file in elm-stuff/<version>/ truncates it (to half,
+# to one byte, to nothing) or fills it with garbage, and requires the next
+# build either to succeed, rebuilding what it needs, or to stop with the
+# compiler's CORRUPT CACHE report, which tells the user to delete elm-stuff/.
+# A crashed or interrupted compiler leaves exactly such files behind.
+#
+# Usage: tests/cache/run [ELM]
+#
+# ELM defaults to `elm` on PATH. ELM_HOME must hold the pinned packages, as
+# `nix develop` and the Nix check arrange. Each build gets a bound far above
+# its normal time (well under a second), so a hang fails instead of stalling.
+set -euo pipefail
+
+elm="${1:-elm}"
+case "$elm" in
+	*/*) elm="$(cd "$(dirname "$elm")" && pwd -P)/$(basename "$elm")" ;;
+esac
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+bound=60
+scratch="$(mktemp -d)"
+trap 'rm -r -- "$scratch"' EXIT
+
+fresh() {
+	local dir="$1"
+	mkdir -p "$dir"
+	cp -r "$root/nix/smoke/src" "$dir/src"
+	cp "$root/nix/smoke/elm.json" "$dir/elm.json"
+	chmod -R u+w "$dir"
+	(cd "$dir" && "$elm" make src/Main.elm --output=/dev/null >/dev/null)
+}
+
+# Discover the cache files from a real build instead of naming them, so a
+# file the compiler adds later is covered too.
+fresh "$scratch/probe"
+cache="$(cd "$scratch/probe/elm-stuff" && find . -mindepth 2 -maxdepth 2 -type f -name '*.dat' | sort)"
+if [ -z "$cache" ]; then
+	echo "no cache files found under elm-stuff" >&2
+	exit 1
+fi
+
+failures=0
+count=0
+recovered=0
+diagnosed=0
+for file in $cache; do
+	for damage in half one empty garbage; do
+		count=$((count + 1))
+		dir="$scratch/case-$count"
+		fresh "$dir"
+		target="$dir/elm-stuff/$file"
+		size="$(stat -c %s "$target")"
+		# Rewritten with head and mv rather than truncate, which some hosts
+		# wrap with confirmation prompts.
+		case "$damage" in
+			half) head -c "$((size / 2))" "$target" >"$target.damaged" ;;
+			one) head -c 1 "$target" >"$target.damaged" ;;
+			empty) : >"$target.damaged" ;;
+			garbage) head -c "$size" /dev/zero | tr '\0' '\377' >"$target.damaged" ;;
+		esac
+		mv -- "$target.damaged" "$target"
+
+		status=0
+		(cd "$dir" && timeout "$bound" "$elm" make src/Main.elm --output=/dev/null >"$dir/log" 2>&1) || status=$?
+		if [ "$status" = 0 ]; then
+			recovered=$((recovered + 1))
+		elif [ "$status" = 124 ]; then
+			echo "FAIL $file ($damage): the build hung for ${bound}s" >&2
+			failures=$((failures + 1))
+		elif grep -q -- '-- CORRUPT CACHE --' "$dir/log"; then
+			diagnosed=$((diagnosed + 1))
+		else
+			echo "FAIL $file ($damage): the build failed (exit $status) without a CORRUPT CACHE report:" >&2
+			cat "$dir/log" >&2
+			failures=$((failures + 1))
+		fi
+	done
+done
+
+if [ "$failures" != 0 ]; then
+	echo "$failures of $count damaged-cache builds failed" >&2
+	exit 1
+fi
+echo "all $count damaged-cache builds handled: $recovered rebuilt, $diagnosed reported CORRUPT CACHE"

@@ -105,3 +105,28 @@ one pass over each definition's rigid variables); wall ratios sit inside
 the sample ranges and growth per doubling is unchanged (×1.617, ×2.056,
 ×2.597). `qd` allocation moved +0.4% on one core and −0.7% on twelve, the
 same parallel-compilation noise seen before.
+
+## Truncated cache files (2026-11-27)
+
+Baseline `0a673411`, candidate the file decoder's end-of-file check, which
+runs whenever a cached artifact is loaded (`qd` and `gen` load the warm
+package cache). 5 samples each; medians:
+
+| workload | cores | wall ratio | allocation ratio | peak memory |
+|---|---|---|---|---|
+| gen 200 | 1 | 0.960 | 0.9999 | same |
+| gen 400 | 1 | 1.040 | 0.9998 | same |
+| gen 800 | 1 | 0.983 | 1.0002 | same |
+| gen 1600 | 1 | 1.007 | 1.0001 | same |
+| gen 200 | 12 | 1.035 | 0.9997 | same |
+| gen 400 | 12 | 1.015 | 0.9997 | same |
+| gen 800 | 12 | 1.047 | 1.0001 | same |
+| gen 1600 | 12 | 0.994 | 1.0001 | same |
+| qd | 1 | 1.014 | 0.9925 | 19.2 vs 18.2 MiB |
+| qd | 12 | 0.994 | 0.9876 | same |
+| reactor | 1 | 0.979 | 1.0003 | same |
+| reactor | 12 | 1.064 | 0.9997 | same |
+
+No regression: allocation within 0.03% on `gen` and `reactor`, `qd` within
+its usual parallel-compilation noise, wall ratios inside the sample ranges,
+growth unchanged (×1.617, ×2.056, ×2.597).

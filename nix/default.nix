@@ -311,6 +311,24 @@ in
           touch "$out"
         '';
 
+    # Damages each file the compiler caches in elm-stuff in turn and requires
+    # the next build to rebuild or report CORRUPT CACHE, never to hang.
+    cache =
+      pkgs.runCommand "elm-cache-tests"
+        {
+          nativeBuildInputs = [ elm ];
+        }
+        ''
+          ${elmHome}
+          mkdir -p repo/tests/cache repo/nix
+          cp ${../tests/cache/run} repo/tests/cache/run
+          cp -r ${./smoke} repo/nix/smoke
+          chmod -R u+w repo
+          cp ${smokeElmJson} repo/nix/smoke/elm.json
+          bash repo/tests/cache/run elm
+          touch "$out"
+        '';
+
     # nix/elm.nix is cabal2nix output for elm.cabal. Regenerating it here
     # catches an elm.cabal change, such as a new dependency, that was not
     # carried into the Nix build.

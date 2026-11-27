@@ -34,6 +34,13 @@ Its `main` branch is upstream `main` plus the changes below.
   mismatch, the check that an annotation's variables were generalized
   crashed with `? [rank = 1]` and hid the error (elm/compiler #2066, #2146,
   #2153). Variables already marked as errors are now skipped.
+- **A truncated file in elm-stuff no longer hangs the compiler.** A build
+  that is killed or crashes while writing its cache can leave `i.dat` or
+  `d.dat` cut short. Upstream's decoder then waited forever for bytes the
+  file did not have, on every later build. It now treats the file as
+  corrupt: the build rebuilds what it can or reports CORRUPT CACHE, as it
+  already did for other damage. `tests/cache/run` damages each cache file in
+  turn and checks this; it runs in `./test` and CI.
 - **Compile regression tests.** `tests/compile/run` compiles each program in
   `tests/compile/cases` and compares the compiler's report with the
   `.expected` file beside it; a program without one must compile. It runs in
