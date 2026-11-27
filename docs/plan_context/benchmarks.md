@@ -45,3 +45,29 @@ wall ratios inside the sample ranges, identical peak memory.
 Growth of `gen` per doubling, identical in both builds: allocation ×1.618,
 ×2.057, ×2.597. A single large module grows superlinearly in upstream too;
 that is a separate plan item, not a regression.
+
+## Errors that cascaded into a crash (2026-11-27)
+
+Baseline `7c40401b`, candidate the `isGeneric` change that skips variables
+already marked as errors. 5 samples each; medians.
+
+| workload | cores | wall ratio | allocation ratio | peak memory |
+|---|---|---|---|---|
+| gen 200 | 1 | 0.970 | 0.9999 | same |
+| gen 400 | 1 | 1.019 | 0.9996 | same |
+| gen 800 | 1 | 0.983 | 1.0001 | same |
+| gen 1600 | 1 | 1.014 | 1.0001 | same |
+| gen 200 | 12 | 1.011 | 0.9997 | same |
+| gen 400 | 12 | 0.974 | 0.9996 | same |
+| gen 800 | 12 | 1.058 | 1.0001 | same |
+| gen 1600 | 12 | 1.035 | 1.0000 | same |
+| qd | 1 | 1.003 | 0.9903 | 16.9 vs 17.4 MiB |
+| qd | 12 | 1.008 | 0.9938 | same |
+| reactor | 1 | 0.990 | 1.0002 | same |
+| reactor | 12 | 1.028 | 0.9995 | same |
+
+No regression. `qd` allocation is about 1% lower for the candidate on both
+core counts here; in the first run the multicore figure moved the other
+way, so this reads as noise from parallel module compilation rather than an
+effect of a change that only runs at generalization. Growth per doubling is
+unchanged (×1.617, ×2.057, ×2.597).

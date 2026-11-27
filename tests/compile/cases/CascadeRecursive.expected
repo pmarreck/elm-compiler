@@ -1,0 +1,24 @@
+-- TYPE MISMATCH -- cases/CascadeRecursive.elm:24:33
+
+The 2nd argument to `describeHelp` is not what I expect:
+
+24|             describeHelp toText first rest
+                                    ^^^^^
+This `first` value is a:
+
+    a
+
+But `describeHelp` needs the 2nd argument to be:
+
+    String
+
+Hint: I always figure out the argument types from left to right. If an argument
+is acceptable, I assume it is “correct” and move on. So the problem may actually
+be in one of the previous arguments!
+
+Hint: Your type annotation uses type variable `a` which means ANY type of value
+can flow through, but your code is saying it specifically wants a `String`
+value. Maybe change your type annotation to be more specific? Maybe change the
+code to be more general?
+
+Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!
