@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Allocation must grow about linearly with the size of a module.
+#
+# Compiles the generated module (tests/perf/generate) with 400, 800 and 1600
+# functions and compares how much more each doubling allocates:
+# (bytes(1600) - bytes(800)) / (bytes(800) - bytes(400)). Linear growth gives
+# 2; a quadratic term pushes it toward 4. Canonicalization that rebuilt the
+# whole environment for every binding group gave about 3; this check fails
+# above 2.4. Taking differences cancels every per-process constant (loading
+# dependencies, the runtime's own setup), which varies between hosts, so the
+# ratio depends only on the work that grows with the module. Allocation
+# counts do not depend on timing, so this runs in ./test without noise;
+# wall-time history is ./bm's job.
+#
+# Every compile runs in a network namespace with no network (unshare -rn), as
+# in the Nix sandbox: a project whose details are generated makes Elm ask
+# package.elm-lang.org for registry updates, and a test must neither contact
+# that service nor measure the round trip.
+#
+# Usage: tests/perf/growth [ELM]
+#
+# ELM defaults to `elm` on PATH. ELM_HOME must hold the pinned packages, as
+# `nix develop` and the Nix check arrange.
+set -euo pipefail
+
+elm="${1:-elm}"
+case "$elm" in
+	*/*) elm="$(cd "$(dirname "$elm")" && pwd -P)/$(basename "$elm")" ;;
+esac
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+limit=2.4
+unshare -rn true 2>/dev/null || {
+	echo "FAIL: tests/perf/growth needs unshare -rn (Linux user namespaces) to compile without network" >&2
+	exit 1
+}
+scratch="$(mktemp -d)"
+trap 'rm -r -- "$scratch"' EXIT
+
+# allocated N: bytes allocated compiling the N-function module in a new
+# project, after a warm-up compile that builds the package artifacts.
+allocated() {
+	local dir="$scratch/gen-$1"
+	mkdir -p "$dir/src"
+	cp "$root/tests/compile/elm.json" "$dir/elm.json"
+	chmod u+w "$dir/elm.json"
+	sed -i 's/"cases"/"src"/' "$dir/elm.json"
+	"$root/tests/perf/generate" "$1" >"$dir/src/Gen.elm"
+	(cd "$dir" && timeout 300 unshare -rn "$elm" make src/Gen.elm --output=out.js \
+		+RTS -N1 -A16m -M4g -t"$dir/stats" --machine-readable -RTS >/dev/null)
+	sed -n 's/.*("bytes allocated", "\([0-9]*\)").*/\1/p' "$dir/stats"
+}
+
+allocated 50 >/dev/null
+a400="$(allocated 400)"
+a800="$(allocated 800)"
+a1600="$(allocated 1600)"
+[ -n "$a400" ] && [ -n "$a800" ] && [ -n "$a1600" ] || { echo "FAIL: no allocation statistics" >&2; exit 1; }
+[ "$a800" -gt "$a400" ] || { echo "FAIL: 800 functions allocated no more than 400 ($a400, $a800 bytes)" >&2; exit 1; }
+ratio="$(awk -v a="$a400" -v b="$a800" -v c="$a1600" 'BEGIN { printf "%.2f", (c - b) / (b - a) }')"
+report="the second doubling allocated ${ratio}x as much more as the first (limit ${limit}x): $a400, $a800, $a1600 bytes for 400, 800, 1600 functions"
+if awk -v r="$ratio" -v l="$limit" 'BEGIN { exit !(r > l) }'; then
+	echo "FAIL: $report" >&2
+	exit 1
+fi
+echo "$report"

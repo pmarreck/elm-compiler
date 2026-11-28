@@ -244,3 +244,35 @@ cap, the host killed it five times (20:17 to 20:36), each time at about
 - quiet_depths is left out of the corpus while its Elm work is in progress
   (owner, 2026-11-28); the generated, alias-chain and reactor workloads
   remain.
+
+## Correction: every sample above included a registry request (2026-11-28)
+
+Each sample above compiled in a fresh project directory. A new project
+makes Elm generate its details, and that calls `Registry.update`, which
+POSTs to package.elm-lang.org over TLS (falling back to the cached
+registry only when the request fails). So every sample above, in both
+builds, carried a network round trip and the TLS work: offline, a
+400-function `gen` compile takes 0.155 s of wall time and allocates
+244 MB; with the network, 0.44 s and 354 MB. The certificate parsing
+alone depends on the host's store (`SSL_CERT_DIR` changed it by 66 MB).
+
+What that means for the results above:
+
+- The no-regression verdicts stand. Both builds paid the same constant,
+  so a ratio near 1 is still near 1, but the constant pulled every
+  allocation ratio toward 1: a real difference in compile work looks
+  roughly half as large on the small `gen` sizes.
+- Wall-time ratios were mostly network latency. That is the likely cause
+  of the large outliers (11.7 s against 0.4 s of CPU time), which I had
+  attributed to load on the pinned CPUs.
+- The "growth per doubling" figures include the constant, which makes
+  growth look slower than it is. Offline, the doublings from 400 to 1600
+  functions cost 2.01x as much more each time after 8af45b1e, and 3.00x
+  before it.
+
+From now on, tests/perf/adapter (./bm, ./big_o) and tests/perf/growth run
+every compile in a network namespace with no network (`unshare -rn`),
+matching the Nix sandbox, and the growth check compares second
+differences, so per-process constants cancel. The workload definitions
+were bumped to v2 so the earlier observations in the history directory,
+which include the round trip, never share a cohort with the new ones.

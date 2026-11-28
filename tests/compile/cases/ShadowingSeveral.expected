@@ -1,0 +1,47 @@
+-- SHADOWING -- cases/ShadowingSeveral.elm:28:9
+
+The name `a` is first defined here:
+
+20| f a =
+      ^
+But then it is defined AGAIN over here:
+
+28|         a =
+            ^
+Think of a more helpful name for one of them and you should be all set!
+
+Note: Linters advise against shadowing, so Elm makes “best practices” the
+default. Read <https://elm-lang.org/0.19.4/shadowing> for more details on this
+choice.
+
+-- SHADOWING -- cases/ShadowingSeveral.elm:25:9
+
+The name `x` is first defined here:
+
+10| x =
+    ^
+But then it is defined AGAIN over here:
+
+25|         x =
+            ^
+Think of a more helpful name for one of them and you should be all set!
+
+Note: Linters advise against shadowing, so Elm makes “best practices” the
+default. Read <https://elm-lang.org/0.19.4/shadowing> for more details on this
+choice.
+
+-- SHADOWING -- cases/ShadowingSeveral.elm:22:9
+
+The name `y` is first defined here:
+
+15| y =
+    ^
+But then it is defined AGAIN over here:
+
+22|         y =
+            ^
+Think of a more helpful name for one of them and you should be all set!
+
+Note: Linters advise against shadowing, so Elm makes “best practices” the
+default. Read <https://elm-lang.org/0.19.4/shadowing> for more details on this
+choice.

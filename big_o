@@ -9,8 +9,8 @@
 # `performance-profile accept --run ID --reason ...`.
 #
 # Pin the cases to quiet CPUs with PERFORMANCE_CPUS (a cpulist such as
-# 100-111): on a busy host, other work on the pinned CPUs stretches wall time
-# while CPU time stays the same, and the case is reported INCONCLUSIVE.
+# 100-111); other work on the pinned CPUs stretches wall time. Linux only:
+# every compile runs without network (unshare -rn; see tests/perf/adapter).
 #
 # Usage: ./big_o [performance-profile run options]
 set -euo pipefail

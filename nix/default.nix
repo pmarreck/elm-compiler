@@ -347,29 +347,6 @@ in
           touch "$out"
         '';
 
-    # tests/perf/adapter's work oracle, which ./big_o and ./bm rely on: the
-    # real compiler is reported correct, compilers that skip work or fail are
-    # not. The measurements themselves run outside the sandbox.
-    perf =
-      pkgs.runCommand "elm-perf-adapter-check"
-        {
-          nativeBuildInputs = [ elm ];
-        }
-        ''
-          ${elmHome}
-          mkdir -p repo/tests/perf repo/tests/compile repo/reactor
-          cp ${../tests/perf/adapter} repo/tests/perf/adapter
-          cp ${../tests/perf/generate} repo/tests/perf/generate
-          cp ${../tests/perf/check} repo/tests/perf/check
-          cp ${compileTestsElmJson} repo/tests/compile/elm.json
-          cp -r ${../reactor/src} repo/reactor/src
-          cp ${../reactor/elm.json} repo/reactor/elm.json
-          chmod -R u+w repo
-          patchShebangs repo/tests/perf
-          bash repo/tests/perf/check elm
-          touch "$out"
-        '';
-
     # nix/elm.nix is cabal2nix output for elm.cabal. Regenerating it here
     # catches an elm.cabal change, such as a new dependency, that was not
     # carried into the Nix build.
@@ -384,6 +361,38 @@ in
             echo "nix/elm.nix no longer matches elm.cabal. Run nix/update-generated." >&2
             exit 1
           fi
+          touch "$out"
+        '';
+  }
+  // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+    # tests/perf/adapter's work oracle, which ./big_o and ./bm rely on: the
+    # real compiler is reported correct, compilers that skip work or fail are
+    # not. The measurements themselves run outside the sandbox. Then
+    # tests/perf/growth: allocation, which does not depend on timing, must
+    # grow about linearly with a module's size. Both compile in a network
+    # namespace without network (unshare), so this check is Linux-only.
+    perf =
+      pkgs.runCommand "elm-perf-adapter-check"
+        {
+          nativeBuildInputs = [
+            elm
+            pkgs.util-linux
+          ];
+        }
+        ''
+          ${elmHome}
+          mkdir -p repo/tests/perf repo/tests/compile repo/reactor
+          cp ${../tests/perf/adapter} repo/tests/perf/adapter
+          cp ${../tests/perf/generate} repo/tests/perf/generate
+          cp ${../tests/perf/check} repo/tests/perf/check
+          cp ${../tests/perf/growth} repo/tests/perf/growth
+          cp ${compileTestsElmJson} repo/tests/compile/elm.json
+          cp -r ${../reactor/src} repo/reactor/src
+          cp ${../reactor/elm.json} repo/reactor/elm.json
+          chmod -R u+w repo
+          patchShebangs repo/tests/perf
+          bash repo/tests/perf/check elm
+          bash repo/tests/perf/growth elm
           touch "$out"
         '';
   };

@@ -28,6 +28,13 @@
 # A compiler that skipped work fails it; tests/perf/check proves that with a
 # stub compiler. Each compile runs with a heap cap, so a runaway compiler
 # fails its own sample instead of exhausting the machine's memory.
+#
+# Each compile also runs in a network namespace with no network
+# (unshare -rn, Linux only). A new project makes Elm generate its details,
+# and that asks package.elm-lang.org for registry updates: a TLS round trip
+# that was about two thirds of a 400-function compile's wall time, varied
+# with the network, and sends a request to a third-party service for every
+# sample. Offline, Elm uses its cached registry, as in the Nix sandbox.
 set -euo pipefail
 
 case_name="${1:?usage: adapter CASE SIZES SEED}"
@@ -44,6 +51,7 @@ trap 'rm -r -- "$work"' EXIT
 
 [ "$samples" -ge 3 ] || { echo "adapter: PERF_SAMPLES must be at least 3" >&2; exit 2; }
 [ -d "$ELM_HOME/$version/packages" ] || { echo "adapter: no packages in $ELM_HOME/$version/packages" >&2; exit 2; }
+unshare -rn true 2>/dev/null || { echo "adapter: compiling without network needs unshare -rn (Linux user namespaces)" >&2; exit 2; }
 
 # A private package cache without compiled artifacts, so runs never touch the
 # caller's cache and every run starts from the same state.
@@ -57,7 +65,7 @@ cold_home() {
 compile() {
 	local home="$1" dir="$2" output="$3" stats="$4"
 	shift 4
-	(cd "$dir" && ELM_HOME="$home" "$elm" make "$@" --output="$output" \
+	(cd "$dir" && ELM_HOME="$home" unshare -rn "$elm" make "$@" --output="$output" \
 		+RTS -N"$cores" -M"$heap" -t"$stats" --machine-readable -RTS >/dev/null 2>"$dir/stderr")
 }
 
