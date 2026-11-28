@@ -4,7 +4,6 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 
 ## Nix build and CI
 
-- [x] Report the commit, CI result and build time to the orchestrator (done 2026-11-27 17:44 EST)
 
 ## Requirements from quiet_depths (context: docs/plan_context/quiet-depths-briefing.md)
 
@@ -19,8 +18,13 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 - [ ] Investigate exponential compile time for aliases that reference the previous alias twice (upstream too: about 0.6 s at 14 levels, 22 s at 20, over 60 s at 40)
 - [x] Map each upstream issue to the commit that fixes it by running its reproduction against every commit's build; record it in docs/upstream-issues.md (corrects 7c40401b's mention of #2206) (done 2026-11-27 19:25 EST)
 - [x] After all reported bugs are fixed: README section listing the fixed upstream issues with links (owner request 2026-11-27) (done 2026-11-27 19:25 EST)
-- [ ] Base the fork on upstream's latest development, the 0.19.4 branch (0b0d3f8d, tagged 0.19.4-beta): a branch from it with the Nix build, the tests and each fix as its own ported commit, merged into main keeping its history (owner direction 2026-11-27; all eleven solver crashes and #2176 still fail on the beta)
-- [ ] After all reported bugs are fixed: one comment per open upstream report linking the fork and its fixing commit; citing 0.19.3 and 0.19.4-beta, no pull requests (owner request and approval 2026-11-27)
+- [x] Port every fix onto upstream's 0.19.4 branch (0b0d3f8d, tagged 0.19.4-beta) as one clean commit each, parent 0b0d3f8d, compiler files only, merged via port-0.19.4 into local main; two more fix beta regressions (#2365, extensible-record memory blowup) (context: docs/plan_context/port-0.19.4.md; done 2026-11-27 21:00 EST; local, not pushed)
+- [ ] Owner decision: should the fork's main follow 0.19.4-beta (local main now does) or stay on the 0.19.3 release while port-0.19.4 carries the clean commits? Pushing main waits on this (context: docs/plan_context/port-0.19.4.md)
+- [ ] Benchmark the six 0.19.4 fix commits against 0.19.4-beta and all fixes together, and record them in docs/plan_context/benchmarks.md
+- [ ] Rewrite README, FORK.md and docs/upstream-issues.md for the chosen base, citing the clean commits and Elm 0.19.3 and 0.19.4-beta (waits on the owner decision)
+- [ ] Investigate elm/compiler #2368 (a killed build can leave a newer .elmi than d.dat, so a later build misses type errors)
+- [ ] Shorten tests/cache/run (84 s for 56 builds) without weakening it, for example by running cases in parallel
+- [ ] After all reported bugs are fixed: one comment per open upstream report linking the fork and its fixing commit; citing 0.19.3 and 0.19.4-beta, no pull requests (owner request and approval 2026-11-27); #2365 and #2367 are new candidates and the extensible-record regression has no issue yet, so confirm those with the owner first
 - [ ] Keep stock Elm semantics by default: a project switching to the fork for bug fixes must not break or change behavior (owner requirement 2026-11-27; context: docs/plan_context/quiet-depths-briefing.md)
 - [ ] Allow kernel JavaScript only in the fork's own Num package, never in applications or other packages (owner direction 2026-11-27)
 - [ ] Level 1: kernel-backed opaque Num package, finite and rational by construction: partial operations return Maybe/Result or take refined arguments, fromFloat returns Maybe (context: docs/plan_context/quiet-depths-briefing.md)
