@@ -324,7 +324,8 @@ in
     # Damages each file the compiler caches in elm-stuff in turn and requires
     # the next build to rebuild or report CORRUPT CACHE, never to hang. Then
     # requires the compiler to ignore code compiled where stock Elm of the
-    # same version keeps it.
+    # same version keeps it, and a build after an interrupted one to still
+    # report a type error.
     cache =
       pkgs.runCommand "elm-cache-tests"
         {
@@ -335,11 +336,13 @@ in
           mkdir -p repo/tests/cache repo/nix
           cp ${../tests/cache/run} repo/tests/cache/run
           cp ${../tests/cache/separate} repo/tests/cache/separate
+          cp ${../tests/cache/interrupted} repo/tests/cache/interrupted
           cp -r ${./smoke} repo/nix/smoke
           chmod -R u+w repo
           cp ${smokeElmJson} repo/nix/smoke/elm.json
           bash repo/tests/cache/run elm
           bash repo/tests/cache/separate elm
+          bash repo/tests/cache/interrupted elm
           touch "$out"
         '';
 

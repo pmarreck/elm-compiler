@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# A build interrupted after writing a module's new interface, but before
+# writing elm-stuff's d.dat at the end, must not make the next build miss a
+# type error (elm/compiler #2368).
+#
+# Main uses Foo.x as an Int; Bar imports Foo but does not use x. Foo.x then
+# becomes a String, which is a type error in Main, and a build is
+# interrupted at the worst moment: Foo has been recompiled and its new
+# interface written, and the build stops while writing Bar's output, before
+# d.dat. The interruption is deterministic: a named pipe stands where Bar's
+# .elmo goes, so opening it for writing blocks (or fails) until the test
+# kills the build. The next build must report the TYPE MISMATCH in Main.
+# Upstream's builds instead see Foo's interface on disk already matching the
+# new one, treat Foo as unchanged, keep Main as compiled before, and succeed.
+#
+# Usage: tests/cache/interrupted [ELM]
+#
+# ELM defaults to `elm` on PATH. ELM_HOME must hold the pinned packages, as
+# `nix develop` and the Nix check arrange.
+set -euo pipefail
+
+elm="${1:-elm}"
+case "$elm" in
+	*/*) elm="$(cd "$(dirname "$elm")" && pwd -P)/$(basename "$elm")" ;;
+esac
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+bound=60
+scratch="$(mktemp -d)"
+trap 'rm -r -- "$scratch"' EXIT
+
+fail() {
+	echo "FAIL: $*" >&2
+	exit 1
+}
+
+app="$scratch/app"
+mkdir -p "$app/src"
+cp "$root/nix/smoke/elm.json" "$app/elm.json"
+chmod u+w "$app/elm.json"
+cat >"$app/src/Main.elm" <<'EOF'
+module Main exposing (main)
+
+import Bar
+import Foo
+
+
+main : Program () Int ()
+main =
+    Platform.worker
+        { init = \_ -> ( Foo.x + 1, Cmd.none )
+        , update = \_ model -> ( model, Cmd.none )
+        , subscriptions = \_ -> Sub.none
+        }
+EOF
+printf 'module Foo exposing (x)\n\n\nx : Int\nx =\n    1\n' >"$app/src/Foo.elm"
+printf 'module Bar exposing (y)\n\nimport Foo\n\n\ny : Int\ny =\n    2\n' >"$app/src/Bar.elm"
+
+if ! (cd "$app" && timeout "$bound" "$elm" make src/Main.elm --output=main.js >"$scratch/first.log" 2>&1); then
+	cat "$scratch/first.log" >&2
+	fail "the first build failed"
+fi
+stuff="$(find "$app/elm-stuff" -mindepth 1 -maxdepth 1 -type d)"
+case "$stuff" in
+	"" | *$'\n'*) fail "expected one directory under elm-stuff, found: ${stuff:-none}" ;;
+esac
+for file in d.dat Foo.elmi Bar.elmo; do
+	[ -f "$stuff/$file" ] || fail "the first build left no $file in $stuff"
+done
+cp -p "$stuff/d.dat" "$scratch/d.dat.before"
+cp -p "$stuff/Foo.elmi" "$scratch/Foo.elmi.before"
+cp -p "$stuff/Bar.elmo" "$scratch/Bar.elmo.before"
+
+# Foo.x becomes a String: Main's `Foo.x + 1` is now a type error.
+printf 'module Foo exposing (x)\n\n\nx : String\nx =\n    "1"\n' >"$app/src/Foo.elm"
+
+# The interrupted build. It compiles Foo and writes Foo's new interface, then
+# recompiles Bar, whose import of Foo changed, and stops at Bar's .elmo;
+# d.dat is written only after every module is done.
+rm -- "$stuff/Bar.elmo"
+mkfifo "$stuff/Bar.elmo"
+(cd "$app" && exec timeout "$bound" "$elm" make src/Main.elm --output=main.js >"$scratch/interrupted.log" 2>&1) &
+build=$!
+# Wait until the build has written Foo's new interface or stopped by itself.
+waited=0
+while kill -0 "$build" 2>/dev/null && cmp -s "$stuff/Foo.elmi" "$scratch/Foo.elmi.before"; do
+	[ "$waited" -lt $((bound * 10)) ] || fail "the interrupted build never wrote Foo's new interface"
+	read -r -t 0.1 <> <(:) || true
+	waited=$((waited + 1))
+done
+kill -KILL "$build" 2>/dev/null || true
+wait "$build" 2>/dev/null || true
+cmp -s "$stuff/Foo.elmi" "$scratch/Foo.elmi.before" && fail "the interrupted build stopped before writing Foo's new interface"
+if [ -f "$stuff/d.dat" ] && ! cmp -s "$stuff/d.dat" "$scratch/d.dat.before"; then
+	fail "the interrupted build wrote a new d.dat, so it was not interrupted where intended"
+fi
+# Put Bar's output back as it was, as a build killed before opening it
+# would leave it.
+rm -- "$stuff/Bar.elmo"
+cp -p "$scratch/Bar.elmo.before" "$stuff/Bar.elmo"
+
+status=0
+(cd "$app" && timeout "$bound" "$elm" make src/Main.elm --output=main.js >"$scratch/next.log" 2>&1) || status=$?
+if [ "$status" = 0 ]; then
+	fail "after the interrupted build, the next build succeeded and missed the type error in Main (Foo.x is now a String)"
+fi
+if ! grep -q -- '-- TYPE MISMATCH --' "$scratch/next.log"; then
+	cat "$scratch/next.log" >&2
+	fail "the next build failed without reporting the TYPE MISMATCH in Main"
+fi
+echo "after an interrupted build, the next build still reported the type error"

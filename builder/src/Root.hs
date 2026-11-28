@@ -15,6 +15,7 @@ module Root
   , details
   , interfaces
   , objects
+  , building
   , elmi
   , elmo
   --
@@ -148,6 +149,12 @@ objects    :: Stuff -> FilePath
 details    (Stuff stuff) = stuff </> "d.dat"
 interfaces (Stuff stuff) = stuff </> "i.dat"
 objects    (Stuff stuff) = stuff </> "o.dat"
+
+
+-- | Present while a build writes compiled modules, from just before the first
+-- one until d.dat records them (see INTERRUPTED BUILDS in Build).
+building :: Stuff -> FilePath
+building (Stuff stuff) = stuff </> "building"
 
 
 elmi :: Stuff -> Module.Name -> FilePath

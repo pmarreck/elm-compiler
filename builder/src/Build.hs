@@ -92,6 +92,37 @@ makeEnv key root stuff (Details.Details _ validOutline buildID locals foreigns _
 
 
 
+-- INTERRUPTED BUILDS
+--
+-- A build writes each module's .elmo and .elmi as it compiles it, and d.dat,
+-- which records what was compiled, only at the end. A build interrupted in
+-- between (killed, or stopped with Ctrl-C) leaves compiled files that d.dat
+-- does not account for. The next build then recompiles a changed module,
+-- finds its interface equal to the .elmi the interrupted build already
+-- wrote, treats the interface as unchanged, and keeps every module that
+-- imports it as compiled before, missing their type errors (elm/compiler
+-- #2368).
+--
+-- So R.building exists from just before the first module is compiled until
+-- d.dat has been written. A build that finds it does not trust d.dat's
+-- record of local modules and compiles them all again, once.
+
+
+forgetIfInterrupted :: R.Stuff -> Details.Details -> IO Details.Details
+forgetIfInterrupted stuff details =
+  do  interrupted <- File.exists (R.building stuff)
+      return $
+        if interrupted
+        then details { Details._locals = Map.empty }
+        else details
+
+
+startCompiling :: R.Stuff -> IO ()
+startCompiling stuff =
+  writeFile (R.building stuff) ""
+
+
+
 -- SOURCE DIRECTORY
 
 
@@ -118,9 +149,10 @@ toAbsoluteElm (AbsoluteSrcDir srcDir) path =
 
 
 fromExposed :: File.Writer R.PROJECT -> Reporting.Style -> R.Root -> R.Stuff -> Details.Details -> DocsGoal docs -> NE.List Module.Name -> IO (Either Exit.BuildProblem docs)
-fromExposed writer style root stuff details docsGoal exposed@(NE.List e es) =
+fromExposed writer style root stuff savedDetails docsGoal exposed@(NE.List e es) =
   Reporting.trackBuild style $ \key ->
-  do  env <- makeEnv key root stuff details
+  do  details <- forgetIfInterrupted stuff savedDetails
+      env <- makeEnv key root stuff details
       dmvar <- Details.loadInterfaces stuff details
 
       -- crawl
@@ -138,7 +170,8 @@ fromExposed writer style root stuff details docsGoal exposed@(NE.List e es) =
           return (Left (Exit.BuildProjectProblem problem))
 
         Right foreigns ->
-          do  rmvar <- newEmptyMVar
+          do  startCompiling stuff
+              rmvar <- newEmptyMVar
               resultMVars <- Fork.forkWithKey (checkModule writer env foreigns rmvar) statuses
               putMVar rmvar resultMVars
               results <- traverse Fork.await resultMVars
@@ -169,9 +202,10 @@ type Dependencies =
 
 
 fromPaths :: File.Writer R.PROJECT -> Reporting.Style -> R.Root -> R.Stuff -> Details.Details -> NE.List FilePath -> IO (Either Exit.BuildProblem Artifacts)
-fromPaths writer style root stuff details paths =
+fromPaths writer style root stuff savedDetails paths =
   Reporting.trackBuild style $ \key ->
-  do  env <- makeEnv key root stuff details
+  do  details <- forgetIfInterrupted stuff savedDetails
+      env <- makeEnv key root stuff details
 
       elroots <- findRoots env paths
       case elroots of
@@ -193,6 +227,7 @@ fromPaths writer style root stuff details paths =
 
                 Right foreigns ->
                   do  -- compile
+                      startCompiling stuff
                       rmvar <- newEmptyMVar
                       resultsMVars <- Fork.forkWithKey (checkModule writer env foreigns rmvar) statuses
                       putMVar rmvar resultsMVars
@@ -729,8 +764,9 @@ compile writer (Env key _ stuff mode _ buildID _ _) docsNeed (Details.Local path
 
 writeDetails :: File.Writer R.PROJECT -> R.Stuff -> Details.Details -> Map.Map Module.Name Result -> IO ()
 writeDetails writer stuff (Details.Details time outline buildID locals foreigns extras) results =
-  File.writeBytes writer (R.details stuff) Details.eDetails $
-    Details.Details time outline buildID (Map.foldrWithKey addNewLocal locals results) foreigns extras
+  do  File.writeBytes writer (R.details stuff) Details.eDetails $
+        Details.Details time outline buildID (Map.foldrWithKey addNewLocal locals results) foreigns extras
+      File.remove (R.building stuff)
 
 
 addNewLocal :: Module.Name -> Result -> Map.Map Module.Name Details.Local -> Map.Map Module.Name Details.Local
@@ -866,8 +902,9 @@ data ReplArtifacts =
 
 
 fromRepl :: File.Writer R.PROJECT -> R.Root -> R.Stuff -> Details.Details -> B.ByteString -> IO (Either Exit.Repl ReplArtifacts)
-fromRepl writer root stuff details source =
-  do  env@(Env _ _ _ mode _ _ _ _) <- makeEnv Reporting.ignorer root stuff details
+fromRepl writer root stuff savedDetails source =
+  do  details <- forgetIfInterrupted stuff savedDetails
+      env@(Env _ _ _ mode _ _ _ _) <- makeEnv Reporting.ignorer root stuff details
       result <- Parse.fromByteString mode source
       case result of
         Left syntaxError ->
@@ -888,7 +925,8 @@ fromRepl writer root stuff details source =
                   return $ Left $ Exit.ReplProjectProblem problem
 
                 Right foreigns ->
-                  do  rmvar <- newEmptyMVar
+                  do  startCompiling stuff
+                      rmvar <- newEmptyMVar
                       resultMVars <- Fork.forkWithKey (checkModule writer env foreigns rmvar) statuses
                       putMVar rmvar resultMVars
                       results <- traverse Fork.await resultMVars
