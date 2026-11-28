@@ -71,35 +71,76 @@ literals and operators do not change. Nothing here is built yet.
 
 ## Findings from pdea's ABI version 2 (2026-11-28)
 
-pdea delivered ABI version 2 (its commits 3787fac and 0f95071, not yet
-pushed): exact128-e8 by default, exact128-e12 as a second build, total
-exports next to the checked ones, `pdea_profile` describing the build.
-`exact-bridge/exact-bridge.mjs` is a prototype of the kernel bridge, and
-`exact-bridge/test.mjs` checks a module through it against BigInt
-arithmetic (`node test.mjs pdea.wasm 8`). Neither is built or shipped.
+pdea delivered ABI version 2 (its commits 3787fac and 0f95071): exact128-e8
+by default, exact128-e12 as a second build, total exports next to the
+checked ones, `pdea_profile` describing the build. It fixed exact128-e12's
+total underflow in 5af19f1; the figures below are from c9b15b3, where both
+modules are about 116 KB. The prototype in `exact-bridge/` is not built or
+shipped:
 
-- **Representation.** A value as its canonical 40-byte record held in a
-  40-character JS string works: Elm's `==` (`===` underneath) compares
-  numbers, as the test's canonical-equality checks show.
-- **Cost.** In node 24, `pdea_add` itself takes 278 ns; copying both
-  operands in and the result out through a cached memory view brings it to
-  about 630 ns, and the prototype's `add` with its result object to about
-  0.9 µs. Creating a memory view per call tripled that, so the kernel must
-  cache its views and rebuild them only when memory grows.
-- **No verdict on cost yet.** These are first numbers from an unoptimized
-  prototype and an unoptimized module. Whether Exact is fast enough for a
-  given use, such as a per-frame simulation, waits until an optimization
-  pass has been done and measured (owner, 2026-11-28). Candidates, none
-  tried yet: a kernel fast path for values whose numerator and denominator
-  fit in a safe integer, which needs no WASM call at all (the spec's
-  small-integer optimization, section 8.3); a denser string form (20
-  16-bit characters instead of 40 bytes) to halve copying; and pdea fast
-  paths for operands that fit in 64 bits, since its own add of 1.25 and
-  0.5 takes 278 ns where its native timings are 90 to 160 ns.
-- **Size.** The module is 109 KB for either profile, so question 3 below
-  (an asynchronous step before `init`) stays open: pdea says it is past
-  what browsers compile synchronously on the main thread, which still
-  needs checking against current browsers.
-- **Conformance.** exact128-e8 passes all 48 checks. exact128-e12 returns
-  status 5 for total results below 2^-2048 instead of ±MIN; reported to
-  pdea.
+- `exact-bridge.mjs`, the kernel bridge over the module;
+- `fast.mjs`, its JavaScript fast path;
+- `test.mjs`, 48 checks against BigInt arithmetic
+  (`node test.mjs pdea.wasm 8`, `EXACT_FAST_PATH=0` to bypass the fast
+  path);
+- `differential.mjs`, which runs every operation with and without the fast
+  path over the same module and requires identical results
+  (`node differential.mjs pdea.wasm [pairs] [seed]`).
+
+- **Representation.** A value is its canonical 40-byte record held in a
+  20-character JS string, one UTF-16 code unit per 16-bit word, so Elm's
+  `==` (`===` underneath) compares numbers. The 40-character form (one
+  byte per character) cost about 350 ns of copying per add on top of the
+  module's own 262 ns; 20 characters cost about 180 ns.
+- **Fast path.** When both operands' numerators and denominators are safe
+  integers (below 2^53) and the exact result fits the profile, the bridge
+  computes it in JavaScript and does not call the module. It covers add,
+  sub, mul, div and their total forms, compare, fromInt, fromFraction,
+  fromFloat (normal doubles) and toFloat; negate and abs never needed the
+  module. Everything else goes to the module: text conversion, every error,
+  every result that must be rounded or saturated, and wider operands. A
+  total operation therefore only takes the fast path when its result is
+  exact, which is when it equals the checked result.
+- **Identical results by construction and by test.** Arithmetic on safe
+  integers is exact whenever the result is itself a safe integer, and
+  every intermediate is checked; pdea's canonical record of a value is
+  unique, so an exact answer from either path is the same record. The
+  differential test found no difference in 448,306 cases on exact128-e8
+  (seeds 1 and 3) and 224,665 on exact128-e12 (seed 2). Nine deliberately
+  broken fast paths (no gcd reduction, the exponent range or payload one
+  too wide, a comparison bound off by one, no cross-canceling in mul, a
+  wrong float exponent bias, no overflow guard in toFloat, decoding 54-bit
+  values, no safe check on a sum) each produced differences within 3,000
+  pairs. In the test's random mix, which includes wide values and extreme
+  exponents on purpose, the fast path answered 48% of adds and subtracts,
+  60 to 65% of multiplications and divisions, 84% of comparisons and 98%
+  of fromFraction calls. Values such as 0.1, 1.25, 1/3 and small integers
+  always take it.
+- **Cost now (node 24, exact128-e8).** An add of 1.25 and 0.5 takes 177 ns
+  on the fast path, 439 ns through the module, and 262 ns for the module
+  call alone; 0.1 + 0.3 takes 206 ns and 0.1 * 0.3 266 ns on the fast path.
+  Of the fast path's 177 ns the arithmetic is about 19 ns: decoding the two
+  operand strings costs about 64 ns and building the result string about
+  34 ns. An add with a 61-bit numerator takes about 950 ns in the module.
+- **No verdict on cost yet** (owner, 2026-11-28). Remaining candidates:
+  a representation that needs no decoding, such as an object of numbers
+  (BigInt only for wide parts), whose fields Elm's `==` compares
+  structurally, which would bring small operations near the 19 ns of the
+  arithmetic but make equality slower (a design choice for the owner);
+  and pdea's own fast paths for operands that fit in 64 bits.
+- **The module's rounding is slow.** A total operation whose result must
+  be rounded takes about 140 ms on exact128-e8 (693 plus a value near
+  2^-92) and up to 17.6 s on exact128-e12, which looks like a search over
+  every exponent. Reported to pdea with the inputs; the fast path does not
+  help here, since it only answers exact results.
+- **Bypass switch.** `load(bytes, { fastPath: false })` in the prototype,
+  `EXACT_FAST_PATH=0` for the tests. A compiled program has no
+  environment, so phase A will read a flag once at startup (assumed: a
+  global set before `Elm.init`); the differential test stays the check
+  that both settings agree.
+- **Size.** About 116 KB for either profile, so question 3 above (an
+  asynchronous step before `init`) stays open: pdea says it is past what
+  browsers compile synchronously on the main thread, which still needs
+  checking against current browsers.
+- **Conformance.** Both profiles pass all 48 checks with and without the
+  fast path.

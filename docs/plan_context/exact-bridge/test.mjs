@@ -1,11 +1,12 @@
 // Checks the pdea ABI v2 module through the prototype Elm kernel bridge.
 // Usage: node test.mjs MODULE.wasm EXPONENT_BITS
+// EXACT_FAST_PATH=0 bypasses the bridge's JavaScript fast path.
 // Expected values are computed here with BigInt rationals, not by pdea.
 import { readFileSync } from "node:fs";
 import { load, STATUS } from "./exact-bridge.mjs";
 
 const [path, expBitsArg] = process.argv.slice(2);
-const E = load(readFileSync(path));
+const E = load(readFileSync(path), { fastPath: process.env.EXACT_FAST_PATH !== "0" });
 const expBits = Number(expBitsArg);
 let failures = 0, checks = 0;
 const check = (name, cond, detail = "") => { checks++; if (!cond) { failures++; console.log(`FAIL ${name} ${detail}`); } };
@@ -107,5 +108,6 @@ const n = 200000, t0 = process.hrtime.bigint();
 for (let i = 0; i < n; i++) E.add(a, b);
 const perCall = Number(process.hrtime.bigint() - t0) / n;
 
-console.log(`${path.split("/").slice(-3).join("/")}: exponent ${expBits}, ${E.moduleBytes} bytes, ${checks - failures}/${checks} checks passed, small add through the bridge ${perCall.toFixed(0)} ns`);
+const st = E.stats();
+console.log(`${path.split("/").slice(-3).join("/")}: exponent ${expBits}, ${E.moduleBytes} bytes, fast path ${E.fastPath ? "on" : "off"}, ${checks - failures}/${checks} checks passed, small add through the bridge ${perCall.toFixed(0)} ns (${st.fast} fast answers, ${st.module} module calls)`);
 process.exit(failures ? 1 : 0);

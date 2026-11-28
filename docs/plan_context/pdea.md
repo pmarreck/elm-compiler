@@ -60,7 +60,7 @@ Both are proposals. Nothing in them has been implemented or measured.
   tie rule.
 - **Binary exponent**, as the spec says; no decimal or base-256 comparison.
 - **The Rust core has its own repository**, `pdea` (created 2026-11-27,
-  local only so far, with its own agent), consumed here as a pinned flake
+  public at github.com/pmarreck/pdea since 2026-11-28, with its own agent), consumed here as a pinned flake
   input. The Elm side (type, literals, operators, kernel bridge) stays in
   this fork; the ABI is negotiated between the two projects' agents.
 - **Width.** The owner's packed picture is a word holding a sign, a signed
@@ -140,8 +140,10 @@ serialized Exact is portable only between builds of the same profile.
 ## ABI version 2 delivered (2026-11-28 02:14)
 
 pdea commits 3787fac (module) and 0f95071 (contract,
-`docs/plan_context/phase-a-abi.md` in that repository), local only. Status 4
+`docs/plan_context/phase-a-abi.md` in that repository). Status 4
 marks an inexact total result; `pdea_profile` returns the exponent width
 and writes a 24-byte descriptor. An independent node consumer passes 48/48
-on exact128-e8; exact128-e12's total underflow returns status 5, reported
-back. Details: docs/plan_context/exact-elm-design.md.
+on exact128-e8; exact128-e12's total underflow returned status 5, reported
+back and fixed in pdea 5af19f1 (both profiles pass at c9b15b3). Rounding a
+total result takes 140 ms to 17.6 s, also reported. Details:
+docs/plan_context/exact-elm-design.md.
