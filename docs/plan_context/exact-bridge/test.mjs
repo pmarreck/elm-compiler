@@ -1,0 +1,111 @@
+// Checks the pdea ABI v2 module through the prototype Elm kernel bridge.
+// Usage: node test.mjs MODULE.wasm EXPONENT_BITS
+// Expected values are computed here with BigInt rationals, not by pdea.
+import { readFileSync } from "node:fs";
+import { load, STATUS } from "./exact-bridge.mjs";
+
+const [path, expBitsArg] = process.argv.slice(2);
+const E = load(readFileSync(path));
+const expBits = Number(expBitsArg);
+let failures = 0, checks = 0;
+const check = (name, cond, detail = "") => { checks++; if (!cond) { failures++; console.log(`FAIL ${name} ${detail}`); } };
+const ok = (r, name) => { if (r.err !== undefined) { failures++; checks++; console.log(`FAIL ${name}: status ${r.err}`); return null; } return r.ok; };
+
+// Rational value of a record: [num, den] with den > 0, reduced.
+const gcd = (a, b) => { a = a < 0n ? -a : a; while (b) [a, b] = [b, a % b]; return a; };
+const rat = (n, d) => { if (d < 0n) { n = -n; d = -d; } const g = gcd(n, d) || 1n; return [n / g, d / g]; };
+const value = (v) => { const p = E.parts(v); let n = p.n, d = p.d; if (p.e >= 0) n <<= BigInt(p.e); else d <<= BigInt(-p.e); return rat(p.negative ? -n : n, d); };
+const eqRat = (a, b) => a[0] === b[0] && a[1] === b[1];
+
+// Profile.
+const prof = E.profile();
+const payload = 128 - 1 - expBits - 14;
+check("selftest", E.selftest() === 0);
+check("profile", prof.exponentBits === expBits && prof.word === 128 && prof.exp === expBits && prof.len === 7 && prof.payload === payload
+	&& prof.expMin === -(1 << (expBits - 1)) && prof.expMax === (1 << (expBits - 1)) - 1, JSON.stringify(prof));
+const L = BigInt(payload + 2);
+
+// Exactness and canonical equality (Elm's == is ===).
+const s = (t) => ok(E.fromString(t), `fromString ${t}`);
+const zero = ok(E.fromInt(0), "zero"), one = ok(E.fromInt(1), "one");
+const third = ok(E.fromFraction(1, 3), "1/3");
+check("0.1 + 0.2 == 0.3", ok(E.add(s("0.1"), s("0.2")), "add") === s("0.3"));
+check("1/3 * 3 == 1", ok(E.mul(third, ok(E.fromInt(3), "3")), "mul") === one);
+check("2/6 == 1/3", ok(E.fromFraction(2, 6), "2/6") === third);
+check("-1/-3 == 1/3", ok(E.fromFraction(-1, -3), "-1/-3") === third);
+check("1/-3 == negate 1/3", ok(E.fromFraction(1, -3), "1/-3") === E.negate(third));
+check("negate 0 == 0", E.negate(zero) === zero && ok(E.fromFraction(0, -5), "0/-5") === zero);
+check("abs (negate 1/3) == 1/3", E.abs(E.negate(third)) === third);
+check("value 1/3", eqRat(value(third), [1n, 3n]));
+check("value 0.1", eqRat(value(s("0.1")), [1n, 10n]));
+check("value -12.5e3", eqRat(value(s("-12.5e3")), [-12500n, 1n]));
+
+// MAX, MIN and the total policy.
+const maxN = (1n << L) - 1n;
+const MAX = ok(E.fromParts(false, maxN, 1n, prof.expMax), "MAX");
+const MIN = ok(E.fromParts(false, 1n, maxN, prof.expMin), "MIN");
+check("MAX value", eqRat(value(MAX), [maxN << BigInt(prof.expMax), 1n]));
+check("above MAX does not fit", E.fromParts(false, maxN + 2n, 1n, prof.expMax).err === STATUS.DOES_NOT_FIT);
+check("MAX + MAX checked", E.add(MAX, MAX).err === STATUS.DOES_NOT_FIT);
+let r = E.addTotal(MAX, MAX);
+check("MAX + MAX total saturates", r.ok === MAX && r.inexact === true);
+r = E.mulTotal(MAX, ok(E.fromInt(-2), "-2"));
+check("MAX * -2 total is -MAX", r.ok === E.negate(MAX) && r.inexact === true);
+check("MIN * MIN checked", E.mul(MIN, MIN).err === STATUS.DOES_NOT_FIT);
+r = E.mulTotal(MIN, MIN);
+check("MIN * MIN total is MIN", r.ok === MIN && r.inexact === true);
+r = E.mulTotal(E.negate(MIN), MIN);
+check("-MIN * MIN total is -MIN", r.ok === E.negate(MIN) && r.inexact === true);
+r = E.addTotal(one, one);
+check("exact total has no inexact flag", r.ok === ok(E.fromInt(2), "2") && r.inexact === undefined);
+
+// In-range rounding: 1e-23 * 1e-24 needs denominator 5^47 (110 bits).
+const tiny = [1n, 10n ** 47n];
+check("1e-47 checked does not fit", E.mul(s("1e-23"), s("1e-24")).err === STATUS.DOES_NOT_FIT);
+r = E.mulTotal(s("1e-23"), s("1e-24"));
+if (check("1e-47 total is inexact", r.ok !== undefined && r.inexact === true), r.ok !== undefined) {
+	const [n, d] = value(r.ok);
+	// |n/d - 1/10^47| * 10^47 * 2^60 < 1, i.e. relative error below 2^-60.
+	const err = n * tiny[1] - d; const absErr = err < 0n ? -err : err;
+	check("1e-47 total is close", absErr * (1n << 60n) < d, `got ${n}/${d}`);
+	const p = E.parts(r.ok);
+	check("rounded result is canonical", ok(E.fromParts(p.negative, p.n, p.d, p.e), "reparse") === r.ok);
+}
+
+// Division, comparison.
+check("1/0 checked", E.div(one, zero).err === STATUS.DIV0);
+check("1/0 total", E.divTotal(one, zero).err === STATUS.DIV0);
+check("0/0", E.div(zero, zero).err === STATUS.DIV0);
+check("compare 1/3 > 0.3333", ok(E.compare(third, s("0.3333")), "cmp") === 1);
+check("compare equal", ok(E.compare(third, third), "cmp") === 0);
+check("compare -1 < 1", ok(E.compare(E.negate(one), one), "cmp") === -1);
+
+// binary64.
+const f01 = ok(E.fromFloat(0.1), "fromFloat 0.1");
+check("fromFloat 0.1 is the double's exact value", eqRat(value(f01), [3602879701896397n, 36028797018963968n]));
+check("toFloat round trip", ok(E.toFloat(f01), "toFloat") === 0.1);
+check("toFloat 1/3", ok(E.toFloat(third), "toFloat") === 1 / 3);
+check("NaN invalid", E.fromFloat(NaN).err === STATUS.INVALID && E.fromFloat(Infinity).err === STATUS.INVALID);
+check("-0 is zero", ok(E.fromFloat(-0), "-0") === zero);
+const sub = E.fromFloat(5e-324), norm = E.fromFloat(2.2250738585072014e-308);
+if (expBits === 8) check("subnormal and smallest normal do not fit e8", sub.err === STATUS.DOES_NOT_FIT && norm.err === STATUS.DOES_NOT_FIT);
+else check("subnormal and smallest normal fit e12", eqRat(value(sub.ok), [1n, 1n << 1074n]) && eqRat(value(norm.ok), [1n, 1n << 1022n]));
+
+// Text.
+check("toString 1/3", ok(E.toString(third), "toString") === "1/3", E.toString(third).ok);
+check("toString 0.25", ok(E.toString(s("0.25")), "toString") === "0.25", E.toString(s("0.25")).ok);
+check("toString -1.5", ok(E.toString(s("-1.5")), "toString") === "-1.5", E.toString(s("-1.5")).ok);
+for (const bad of [".5", "5.", "1e", " 1", "0x10", "1/3"]) check(`reject ${JSON.stringify(bad)}`, E.fromString(bad).err === STATUS.INVALID);
+check("text over 256 bytes", E.fromString("1".repeat(257)).err === STATUS.TOO_LONG);
+const maxText = E.toString(MAX);
+check("toString MAX round-trips when it fits", maxText.err !== undefined || expBits !== 8 || E.fromString(maxText.ok).ok === MAX, JSON.stringify(maxText));
+
+// Cost of one small add through the bridge (records copied in and out).
+const a = s("1.25"), b = s("0.5");
+for (let i = 0; i < 20000; i++) E.add(a, b);
+const n = 200000, t0 = process.hrtime.bigint();
+for (let i = 0; i < n; i++) E.add(a, b);
+const perCall = Number(process.hrtime.bigint() - t0) / n;
+
+console.log(`${path.split("/").slice(-3).join("/")}: exponent ${expBits}, ${E.moduleBytes} bytes, ${checks - failures}/${checks} checks passed, small add through the bridge ${perCall.toFixed(0)} ns`);
+process.exit(failures ? 1 : 0);

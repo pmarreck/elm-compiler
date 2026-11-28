@@ -136,3 +136,12 @@ exported profile description the Elm bridge checks, and vectors and
 proofs kept generic over the profile. exact128-e8 remains the default
 build. The 40-byte ABI v2 records do not change between profiles; a
 serialized Exact is portable only between builds of the same profile.
+
+## ABI version 2 delivered (2026-11-28 02:14)
+
+pdea commits 3787fac (module) and 0f95071 (contract,
+`docs/plan_context/phase-a-abi.md` in that repository), local only. Status 4
+marks an inexact total result; `pdea_profile` returns the exponent width
+and writes a 24-byte descriptor. An independent node consumer passes 48/48
+on exact128-e8; exact128-e12's total underflow returns status 5, reported
+back. Details: docs/plan_context/exact-elm-design.md.

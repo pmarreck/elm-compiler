@@ -68,3 +68,28 @@ literals and operators do not change. Nothing here is built yet.
 2. The package's name.
 3. If synchronous compilation is not possible at the module's size, is a
    one-line asynchronous bootstrap acceptable for programs that use Exact?
+
+## Findings from pdea's ABI version 2 (2026-11-28)
+
+pdea delivered ABI version 2 (its commits 3787fac and 0f95071, not yet
+pushed): exact128-e8 by default, exact128-e12 as a second build, total
+exports next to the checked ones, `pdea_profile` describing the build.
+`exact-bridge/exact-bridge.mjs` is a prototype of the kernel bridge, and
+`exact-bridge/test.mjs` checks a module through it against BigInt
+arithmetic (`node test.mjs pdea.wasm 8`). Neither is built or shipped.
+
+- **Representation.** A value as its canonical 40-byte record held in a
+  40-character JS string works: Elm's `==` (`===` underneath) compares
+  numbers, as the test's canonical-equality checks show.
+- **Cost.** In node 24, `pdea_add` itself takes 278 ns; copying both
+  operands in and the result out through a cached memory view brings it to
+  about 630 ns, and the prototype's `add` with its result object to about
+  0.9 µs. Creating a memory view per call tripled that, so the kernel must
+  cache its views and rebuild them only when memory grows.
+- **Size.** The module is 109 KB for either profile, so question 3 below
+  (an asynchronous step before `init`) stays open: pdea says it is past
+  what browsers compile synchronously on the main thread, which still
+  needs checking against current browsers.
+- **Conformance.** exact128-e8 passes all 48 checks. exact128-e12 returns
+  status 5 for total results below 2^-2048 instead of ±MIN; reported to
+  pdea.
