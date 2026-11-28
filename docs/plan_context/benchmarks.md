@@ -218,6 +218,20 @@ removal per build. Every wall-time ratio (0.92 to 1.06) is inside the
 overlapping sample ranges, peak memory is unchanged, and the growth ratios
 between sizes match to the third digit.
 
+## d.dat written before the build (2026-11-28)
+
+c8d44fbf against 0.19.4-beta, same setup as above. Allocation ratios,
+1 core / 12 cores:
+
+| gen 200 | gen 1600 | alias 10 | alias 16 | reactor |
+|---|---|---|---|---|
+| 1.00061 / 0.99984 | 0.99998 / 0.99996 | 1.00196 / 0.99908 | 1.00008 / 0.99995 | 0.99998 / 0.99971 |
+
+No regression: the only change is that one small write in details
+generation now finishes before the build starts. Wall-time ratios (0.91
+to 1.07) are inside the overlapping sample ranges, peak memory and
+growth are unchanged.
+
 ## Benchmark rules after the out-of-memory kills (2026-11-27)
 
 The first queue of 0.19.4 comparisons ran the stock beta on quiet_depths,
