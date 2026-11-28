@@ -1,0 +1,9 @@
+-- BAD RECORD EXTENSION -- cases/RecordExtensionUnit.elm:15:16
+
+The `Extensible` type alias extends a record with its `extension` argument, so
+that argument must be a record type or a type variable. This is neither:
+
+15|     Extensible () data
+                   ^^
+Hint: To add no fields, give it an empty record: `{}`. To add fields, give it a
+record type such as `{ name : String }`.

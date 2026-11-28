@@ -8,6 +8,7 @@ module Canonicalize.Type
 
 import qualified Data.List as List
 import qualified Data.Map as Map
+import qualified Data.Set as Set
 
 import qualified AST.Canonical as Can
 import qualified AST.Source as Src
@@ -94,13 +95,30 @@ canonicalizeType :: Env.Env -> A.Region -> T.Name -> [Src.Type] -> Env.Type -> R
 canonicalizeType env region name args info =
   do  cargs <- traverse (canonicalize env) args
       case info of
-        Env.Alias arity home argNames aliasedType ->
-          checkArity arity region name args $
-            Can.TAlias home name (zip argNames cargs) (Can.Holey aliasedType)
+        Env.Alias arity home argNames aliasedType extensionArgs ->
+          do  alias <-
+                checkArity arity region name args $
+                  Can.TAlias home name (zip argNames cargs) (Can.Holey aliasedType)
+              checkExtensions name extensionArgs (zip3 argNames args cargs)
+              return alias
 
         Env.Union arity home ->
           checkArity arity region name args $
             Can.TType home name cargs
+
+
+-- An argument that an alias uses as a record's extension must be able to
+-- extend a record. Elm 0.19.1 accepted `{ () | data : a }` and crashed when
+-- a definition's type contained it (elm/compiler #2176). The extension set is
+-- only consulted for arguments that are not record-like.
+checkExtensions :: T.Name -> Set.Set T.Var -> [(T.Var, Src.Type, Can.Type)] -> Result i w ()
+checkExtensions name extensionArgs args =
+  case [ (arg, srcArg) | (arg, srcArg, carg) <- args, not (Env.recordLike carg), Set.member arg extensionArgs ] of
+    [] ->
+      Result.ok ()
+
+    (arg, A.At argRegion _) : _ ->
+      Result.throw (Error.RecordExtensionNotRecord argRegion name arg)
 
 
 checkArity :: Int -> A.Region -> T.Name -> [A.Located arg] -> answer -> Result i w answer

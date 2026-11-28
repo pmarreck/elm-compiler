@@ -7,6 +7,8 @@ module Canonicalize.Environment
   , mergeInfo
   , Var(..)
   , Type(..)
+  , extensionArgs
+  , recordLike
   , Ctor(..)
   , addLocals
   , findType
@@ -22,6 +24,7 @@ module Canonicalize.Environment
 import qualified Data.Map.Merge.Strict as Map
 import qualified Data.Map.Strict as Map
 import qualified Data.OneOrMore as OneOrMore
+import qualified Data.Set as Set
 
 import qualified AST.Canonical as Can
 import qualified AST.Prim.Module as Module
@@ -107,9 +110,118 @@ data Var
 -- TYPES
 
 
+-- An alias records which of its arguments end up as the extension of a
+-- record (see extensionArgs). The set is lazy: it is computed only when an
+-- application passes a non-record type and needs checking.
 data Type
-  = Alias Int ModuleName.Canonical [T.Var] Can.Type
+  = Alias Int ModuleName.Canonical [T.Var] Can.Type (Set.Set T.Var)
   | Union Int ModuleName.Canonical
+
+
+
+-- RECORD EXTENSIONS
+
+
+-- The variables of a type that end up as the extension of a record, such as
+-- `ext` in `{ ext | name : String }`, directly or by being passed as the
+-- argument of another alias that uses it that way. Applied to an alias's
+-- body, these are the alias arguments that must be records. Each nested
+-- alias's body is examined once, so chains of aliases stay linear.
+extensionArgs :: Can.Type -> Set.Set T.Var
+extensionArgs tipe =
+  fst (extensionsIn Map.empty tipe)
+
+
+type ExtensionMemo =
+  Map.Map (ModuleName.Canonical, T.Name) (Set.Set T.Var)
+
+
+extensionsIn :: ExtensionMemo -> Can.Type -> (Set.Set T.Var, ExtensionMemo)
+extensionsIn memo tipe =
+  case tipe of
+    Can.TVar _ ->
+      (Set.empty, memo)
+
+    Can.TUnit ->
+      (Set.empty, memo)
+
+    Can.TLambda a b ->
+      extensionsInAll memo [a, b]
+
+    Can.TType _ _ args ->
+      extensionsInAll memo args
+
+    Can.TPair a b ->
+      extensionsInAll memo [a, b]
+
+    Can.TTriple a b c ->
+      extensionsInAll memo [a, b, c]
+
+    Can.TRecord fields ext ->
+      let
+        (inFields, memo1) = extensionsInAll memo [ t | Can.FieldType _ t <- Map.elems fields ]
+      in
+      (maybe inFields (`Set.insert` inFields) ext, memo1)
+
+    Can.TAlias home name args aliasType ->
+      let
+        (inArgs, memo1) = extensionsInAll memo (map snd args)
+      in
+      case aliasType of
+        Can.Filled real ->
+          let (inReal, memo2) = extensionsIn memo1 real in
+          (Set.union inArgs inReal, memo2)
+
+        Can.Holey body ->
+          let
+            (own, memo2) =
+              case Map.lookup (home, name) memo1 of
+                Just known ->
+                  (known, memo1)
+
+                Nothing ->
+                  let (found, memo3) = extensionsIn memo1 body in
+                  (found, Map.insert (home, name) found memo3)
+
+            passed =
+              Set.fromList [ var | (arg, Can.TVar var) <- args, Set.member arg own ]
+          in
+          (Set.union inArgs passed, memo2)
+
+
+extensionsInAll :: ExtensionMemo -> [Can.Type] -> (Set.Set T.Var, ExtensionMemo)
+extensionsInAll memo types =
+  foldl
+    (\(found, m) t -> let (more, m1) = extensionsIn m t in (Set.union found more, m1))
+    (Set.empty, memo)
+    types
+
+
+-- Whether a type can extend a record: a record, a type variable (checked
+-- wherever it is instantiated), or an alias of either.
+recordLike :: Can.Type -> Bool
+recordLike tipe =
+  case tipe of
+    Can.TVar _ -> True
+    Can.TRecord _ _ -> True
+    Can.TAlias _ _ _ (Can.Filled real) -> recordLike real
+    Can.TAlias _ _ args (Can.Holey body) -> recordLike (resolveTop (Map.fromList args) body)
+    Can.TLambda _ _ -> False
+    Can.TType _ _ _ -> False
+    Can.TUnit -> False
+    Can.TPair _ _ -> False
+    Can.TTriple _ _ _ -> False
+
+
+-- The outermost form of an alias's body given its arguments. recordLike only
+-- looks at the top of a type, so arguments are substituted only where they
+-- can reach it: a bare variable, or the arguments of another alias.
+resolveTop :: Map.Map T.Var Can.Type -> Can.Type -> Can.Type
+resolveTop args body =
+  case body of
+    Can.TVar var -> Map.findWithDefault body var args
+    Can.TAlias home name innerArgs inner -> Can.TAlias home name [ (arg, resolveTop args t) | (arg, t) <- innerArgs ] inner
+    _ -> body
 
 
 

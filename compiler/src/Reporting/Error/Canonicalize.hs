@@ -84,6 +84,7 @@ data Error
   | RecursiveDecl A.Region N.Name (Graph.MinimalCycle N.Name)
   | RecursiveLet (A.Located N.Name) (Graph.MinimalCycle N.Name)
   | Shadowing N.Name A.Region A.Region
+  | RecordExtensionNotRecord A.Region T.Name T.Var
   | TupleLargerThanThree A.Region
   | TypeVarsUnboundInUnion A.Region T.Name [T.Var] (T.Var, A.Region) [(T.Var, A.Region)]
   | TypeVarsMessedUpInAlias A.Region T.Name [T.Var] [(T.Var, A.Region)] [(T.Var, A.Region)]
@@ -639,6 +640,22 @@ toReport source err =
                 "shadowing"
                 "for more details on this choice."
             ]
+
+    RecordExtensionNotRecord region alias arg ->
+      Report.Report "BAD RECORD EXTENSION" region [] $
+        Code.toSnippet source region Nothing
+          (
+            D.reflow $
+              "The `" ++ T.nameToChars alias ++ "` type alias extends a record with its `"
+              ++ T.varToChars arg ++ "` argument, so that argument must be a record\
+              \ type or a type variable. This is neither:"
+          ,
+            D.stack
+              [ D.toSimpleHint $
+                  "To add no fields, give it an empty record: `{}`. To add fields,\
+                  \ give it a record type such as `{ name : String }`."
+              ]
+          )
 
     TupleLargerThanThree region ->
       Report.Report "BAD TUPLE" region [] $

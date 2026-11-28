@@ -179,7 +179,7 @@ aliasToType home name alias =
 aliasToTypeHelp :: ModuleName.Canonical -> T.Name -> Can.Alias -> (Env.Type, Env.Exposed N.Name Env.Ctor)
 aliasToTypeHelp home name (Can.Alias vars tipe) =
   (
-    Env.Alias (length vars) home vars tipe
+    Env.Alias (length vars) home vars tipe (Env.extensionArgs tipe)
   ,
     case tipe of
       Can.TRecord fields Nothing ->
@@ -241,7 +241,7 @@ addExposedValue home vars types binops (State vs ts cs bs qvs qts qcs) exposed =
                   in
                   Result.ok (State vs ts2 cs bs qvs qts qcs)
 
-                Env.Alias _ _ _ _ ->
+                Env.Alias _ _ _ _ _ ->
                   let
                     !ts2 = Map.insert name (Env.Specific home tipe) ts
                     !cs2 = addExposed cs ctors
@@ -267,7 +267,7 @@ addExposedValue home vars types binops (State vs ts cs bs qvs qts qcs) exposed =
                   in
                   Result.ok (State vs ts2 cs2 bs qvs qts qcs)
 
-                Env.Alias _ _ _ _ ->
+                Env.Alias _ _ _ _ _ ->
                   Result.throw (Error.ImportOpenAlias dotDotRegion name)
 
             Nothing ->

@@ -34,6 +34,16 @@ Its `main` branch is upstream `main` plus the changes below.
   mismatch, the check that an annotation's variables were generalized
   crashed with `? [rank = 1]` and hid the error (elm/compiler #2066, #2146,
   #2153). Variables already marked as errors are now skipped.
+- **An extensible record alias given a non-record extension is an error.**
+  `type alias Extensible ext a = { ext | data : a }` applied as
+  `Extensible () a` describes a record extending something that is not a
+  record. Upstream accepted it and crashed with "Used toAnnotation on a type
+  that is not well-formed" once a function's type contained it
+  (elm/compiler #2176). This fork reports BAD RECORD EXTENSION at the
+  argument and suggests `{}`. The check follows extensions through other
+  aliases. Like other errors, it is reported where the alias is written even
+  if nothing uses it; that is the one case where this fork rejects a program
+  upstream compiles, and upstream fails on any use of such an alias.
 - **A truncated file in elm-stuff no longer hangs the compiler.** A build
   that is killed or crashes while writing its cache can leave `i.dat` or
   `d.dat` cut short. Upstream's decoder then waited forever for bytes the

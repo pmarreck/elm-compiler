@@ -130,3 +130,40 @@ package cache). 5 samples each; medians:
 No regression: allocation within 0.03% on `gen` and `reactor`, `qd` within
 its usual parallel-compilation noise, wall ratios inside the sample ranges,
 growth unchanged (×1.617, ×2.056, ×2.597).
+
+## Record extensions checked at alias applications (2026-11-27)
+
+Baseline `af842eb4`. The check runs at every application of an alias, and
+following extensions through other aliases could be exponential for aliases
+that reuse each other, so this run adds `alias N`: a chain of N aliases,
+each using the previous one twice with a non-record argument, which forces
+every extension set. 5 samples each; medians:
+
+| workload | cores | wall ratio | allocation ratio | peak memory |
+|---|---|---|---|---|
+| alias 10 | 1 | 1.022 | 1.0009 | same |
+| alias 12 | 1 | 1.016 | 0.9997 | same |
+| alias 14 | 1 | 1.021 | 1.0003 | same |
+| alias 16 | 1 | 0.995 | 1.0000 | same |
+| alias 10 | 12 | 1.004 | 1.0000 | same |
+| alias 12 | 12 | 1.016 | 1.0002 | same |
+| alias 14 | 12 | 1.011 | 1.0001 | same |
+| alias 16 | 12 | 0.982 | 1.0000 | same |
+| gen 200 | 1 | 0.982 | 0.9998 | same |
+| gen 400 | 1 | 1.010 | 1.0000 | same |
+| gen 800 | 1 | 1.006 | 1.0000 | same |
+| gen 1600 | 1 | 1.004 | 1.0000 | same |
+| gen 200 | 12 | 1.005 | 0.9994 | same |
+| gen 400 | 12 | 0.974 | 0.9999 | same |
+| gen 800 | 12 | 0.995 | 1.0003 | same |
+| gen 1600 | 12 | 0.994 | 1.0001 | same |
+| qd | 1 | 0.967 | 0.9994 | 17.3 vs 20.6 MiB |
+| qd | 12 | 0.994 | 0.9928 | same |
+| reactor | 1 | 1.008 | 1.0000 | same |
+| reactor | 12 | 0.989 | 1.0003 | same |
+
+No regression: allocation within 0.09% everywhere outside `qd`'s usual
+noise, wall ratios inside the sample ranges. Growth is identical in both
+builds. The alias chain itself grows explosively in upstream too
+(allocation ×1.6, ×2.5, ×3.4 per two levels; about 22 s at 20 levels and
+over 60 s at 40): a separate plan item.

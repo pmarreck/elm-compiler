@@ -4,7 +4,6 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 
 ## Nix build and CI
 
-- [x] Time a cold build against the 30-minute Mechatron budget: about 2 minutes with dependencies from the binary cache (done 2026-11-27 17:42 EST)
 - [x] Commit the Nix build, then the CI swap and docs; push main; provision and confirm Mechatron CI: PASS on all targets (done 2026-11-27 17:44 EST; commit 191f6816)
 - [x] Report the commit, CI result and build time to the orchestrator (done 2026-11-27 17:44 EST)
 
@@ -18,7 +17,8 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 - [x] Fix the hang when elm-stuff holds a truncated cache file (left by a crashed run): the file decoder now reports end of file as corruption; tests/cache/run damages every cache file and requires a rebuild or CORRUPT CACHE (done 2026-11-27 19:00 EST)
 - [ ] Owner option: rebuild automatically when i.dat is corrupt instead of stopping with CORRUPT CACHE (upstream's current behavior, kept for now)
 - [x] Reproduce and fix the related upstream type-solver issues: fixed #1639, #2001, #2013, #2014, #2066, #2077, #2100, #2146, #2153, #2185, #2301 (each a tests/compile case); #2206 already fixed upstream (guard case added); #2176 is a different bug (next item); #1789 needs elm-ui and an attachment, not reproducible offline, same `? [rank = 1]` signature as the cascade fix (done 2026-11-27 18:38 EST)
-- [ ] Report an extensible record alias instantiated with a non-record extension (`{ () | data : a }`) instead of crashing in toAnnotation (elm/compiler #2176)
+- [x] Report an extensible record alias instantiated with a non-record extension (`{ () | data : a }`) instead of crashing in toAnnotation (elm/compiler #2176): BAD RECORD EXTENSION at the argument, followed through other aliases; stricter than upstream only for an unused malformed alias (done 2026-11-27 19:12 EST)
+- [ ] Investigate exponential compile time for aliases that reference the previous alias twice (upstream too: about 0.6 s at 14 levels, 22 s at 20, over 60 s at 40)
 - [ ] Map each upstream issue to the commit that fixes it by running its reproduction against every commit's build; record it in docs/upstream-issues.md (corrects 7c40401b's mention of #2206)
 - [ ] After all reported bugs are fixed: README section listing the fixed upstream issues with links (owner request 2026-11-27)
 - [ ] After all reported bugs are fixed: one comment per open upstream report linking the fork and its fixing commit; no pull requests (owner request and approval 2026-11-27)

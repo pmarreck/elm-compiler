@@ -1,0 +1,9 @@
+-- BAD RECORD EXTENSION -- cases/RecordExtensionThroughAlias.elm:21:13
+
+The `Through` type alias extends a record with its `extension` argument, so that
+argument must be a record type or a type variable. This is neither:
+
+21|     Through Color
+                ^^^^^
+Hint: To add no fields, give it an empty record: `{}`. To add fields, give it a
+record type such as `{ name : String }`.

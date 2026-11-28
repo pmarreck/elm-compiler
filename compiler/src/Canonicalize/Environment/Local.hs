@@ -136,7 +136,7 @@ addAlias env@(Env.Env home vs ts cs bs qvs qts qcs) scc =
     Graph.Acyclic (Graph.Node _ alias@(A.At _ (Src.Alias (A.At _ name) _ tipe)) _) ->
       do  args <- checkAliasFreeVars alias
           ctype <- Type.canonicalize env tipe
-          let one = Env.Specific home (Env.Alias (length args) home args ctype)
+          let one = Env.Specific home (Env.Alias (length args) home args ctype (Env.extensionArgs ctype))
           let ts1 = Map.insert name one ts
           Result.ok $ Env.Env home vs ts1 cs bs qvs qts qcs
 
