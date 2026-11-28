@@ -88,7 +88,7 @@ shipped:
 
 - `exact-bridge.mjs`, the kernel bridge over the module;
 - `fast.mjs`, its JavaScript fast path;
-- `test.mjs`, 79 checks against BigInt arithmetic
+- `test.mjs`, 88 checks against BigInt arithmetic, including memory growth
   (`node test.mjs pdea.wasm 8`, `EXACT_FAST_PATH=0` to bypass the fast
   path);
 - `differential.mjs`, which runs every operation with and without the fast
@@ -96,7 +96,11 @@ shipped:
   (`node differential.mjs pdea.wasm [pairs] [seed]`);
 - `bench.mjs`, checked timings of the bridge and of compiling the module
   (`node bench.mjs pdea.wasm`), and `browser.mjs`, which runs it in a
-  headless browser (`node browser.mjs pdea.wasm chromium|firefox`);
+  headless browser (`node browser.mjs [--bench=ladder.mjs] pdea.wasm chromium|firefox`);
+- `ladder.mjs`, which times each piece of an operation alone and
+  cumulatively, with a Float add timed inline as the baseline
+  (`node ladder.mjs pdea.wasm`), and `perf-loop.mjs`, which repeats one
+  operation for a profiler;
 - `rounding-sim.mjs`, which compares rounding targets on game-like loops
   (`node rounding-sim.mjs exact128-e8.wasm [steps]`).
 
@@ -183,7 +187,8 @@ shipped:
   frames per second. The fast path does not help here, since it only
   answers exact results.
 - **Conformance.** Both profiles pass all 79 checks with and without the
-  fast path, at fe70508 and at e4ce7e5.
+  fast path, at fe70508 and at e4ce7e5, and all 88 since the memory
+  growth checks were added.
 - **Bypass switch.** `load(bytes, { fastPath: false })` in the prototype,
   `EXACT_FAST_PATH=0` for the tests. A compiled program has no
   environment, so phase A will read a flag once at startup (assumed: a
@@ -209,7 +214,7 @@ shipped:
 
   | Operation | node 24 | Chromium 158 | Firefox 160 |
   |---|---|---|---|
-  | Float add (baseline) | 6.7 ns | 7.3 to 9.1 ns | 5.3 ns |
+  | Float add through the harness (not a baseline; see below) | 6.7 ns | 7.3 to 9.1 ns | 5.3 ns |
   | 1.25 + 0.5, fast path | 57 ns | 42 to 46 ns | 91 to 97 ns |
   | 1.25 + 0.5, through the module | 181 ns | 159 to 167 ns | 214 to 218 ns |
   | 1.25 * 0.5, fast path | 46 ns | 22 to 25 ns | 82 to 97 ns |
@@ -220,8 +225,13 @@ shipped:
   | wide + 0.5 (61-bit numerator), module | 313 ns | 290 to 295 ns | 345 to 351 ns |
   | sub A B, total, rounds | 14.6 ms | 13.9 to 14.2 ms | 17.0 to 17.2 ms |
 
-  The Float row includes the harness's own cost per call (a closure call
-  and two typed-array reads), which every row pays. Firefox runs the
+  These figures predate the fix to the module path below. The Float row is
+  mostly the harness's own cost per call (a closure call and storing the
+  result, 5 to 6 ns), which every row pays, so it is not a baseline: a
+  Float add timed inline, as compiled Elm runs it, takes 0.8 ns in
+  Chromium, 0.9 ns in node and 1.4 ns in Firefox (`ladder.mjs`). Against
+  that, the fast-path add is about 50 times slower in V8 and about 100
+  times in Firefox, and the module path 140 to 150 times in V8. Firefox runs the
   JavaScript fast path about twice as slowly as V8, and 0.1 + 0.3 there
   gains little over the module. Timed in pieces, both halves are slower
   in Firefox: the arithmetic on parts (`fast.mjs` alone, 47 to 60 ns
@@ -233,6 +243,67 @@ shipped:
   the optimization pass. These time
   the bridge called from JavaScript;
   compiled Elm adds its own call overhead, to measure once phase A exists.
+- **Where the time goes (2026-11-28 evening, pdea e4ce7e5).** Two methods,
+  because neither is enough alone:
+  - `ladder.mjs` times each piece of an add alone and then cumulatively.
+    Under an optimizing JIT the pieces do not simply add up: V8 removes
+    temporary objects that never escape and merges work across pieces, so
+    encoding cost 8 to 12 ns alone and nothing once composed. Use its
+    whole-operation rungs and its inline Float add as figures; treat the
+    differences between rungs as estimates.
+  - Linux `perf` on node with V8's JIT symbols (recipe below) samples the
+    real composed code and attributes it to JavaScript functions, WASM
+    functions, V8's C++ runtime and the garbage collector.
+  - **Found and fixed:** the bridge read `x.memory.buffer` on every copy
+    in or out (three times per module add) to notice memory growth. In V8
+    that getter is a call into C++, and perf put 30% of the module path
+    there (the getter, the API callback stub and handle scopes), about
+    50 ns per add. The bridge now rebuilds its views only when the cached
+    `Int32Array` has become empty, which is what a detached buffer looks
+    like after growth (wasm-bindgen checks the same way). New checks grow
+    the memory before each copying path and inside a call; three broken
+    bridges that skip a rebuild are each caught. The module-path add went
+    from 159 to 167 ns to 134 ns in Chromium and from 214 to 218 ns to
+    173 ns in Firefox.
+  - **After the fix**, perf on node's module-path add: about 69% inside
+    pdea's WASM functions, 22% copying records in and out in JavaScript,
+    4% garbage collection. The ladder agrees: of a 117 to 134 ns add
+    (Chromium, net of the harness), `pdea_add` with the operands already
+    in place takes 89 to 98 ns, of which entering WASM is 3 to 4 ns, and
+    copying in and out 24 to 29 ns. In Firefox copying costs about 80 ns.
+    The largest share is therefore inside pdea: its own reading and
+    writing of the 40-byte record plus the arithmetic. Its build strips
+    function names (`wasm-opt -O3`), so perf sees wasm-function[2], [3],
+    [84], [86] and [87] as the hot ones (export [1] `pdea_add` is a thin
+    wrapper) and cannot say which is which; pdea can.
+  - **The fast path**, perf on node: 56% in the bridge's add with decode,
+    arithmetic and encode inlined into it, 14% in `normalize` (not
+    inlined), about 14% garbage collection from the small objects each
+    add allocates (the parts objects, the normalized result, the
+    10-word record and the `{ ok }` wrapper). Whole fast-path add,
+    timed inline: 38 to 41 ns in Chromium, 47 to 48 ns in node, 133 to
+    138 ns in Firefox.
+  - These runs were on a loaded host (load average 63 to 142 from other
+    work); the percentages and the inline Float figures are stable, the
+    absolute times are approximate.
+- **Profiling recipe.** perf comes from nixpkgs (`nix build nixpkgs#perf`).
+  On this host only user-space events and no call graphs are allowed
+  (`perf_event_paranoid` 2), which self time per symbol does not need:
+
+  ```sh
+  perf record -k mono -e cycles:u -F 4999 -o fast.data -- \
+    node --perf-prof --perf-prof-unwinding-info --interpreted-frames-native-stack \
+    perf-loop.mjs pdea.wasm fast 3
+  perf inject --jit -i fast.data -o fast.jit.data
+  perf report -i fast.jit.data --no-children --sort symbol --stdio
+  ```
+
+  `perf-loop.mjs` repeats one operation (`fast`, `module` or `float`).
+  V8 writes its JIT dump to the working directory (or `--perf-prof-path`),
+  and `perf inject` writes one small file per compiled function next to
+  it, thousands per run, so run it in a scratch directory. In browsers, the Firefox Profiler and Chrome's
+  performance panel show the same split interactively; naming pdea's
+  functions needs a build that keeps the WASM name section.
 - **Size.** About 97 KB for either profile at fe70508 (116 KB at
   c9b15b3, 116.5 KB at e4ce7e5 with the new exports; 42,441 bytes with
   `gzip -9`). Question 3 above (an asynchronous step before `init`) is

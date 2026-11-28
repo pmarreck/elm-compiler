@@ -120,6 +120,33 @@ check("text over 256 bytes", E.fromString("1".repeat(257)).err === STATUS.TOO_LO
 const maxText = E.toString(MAX);
 check("toString MAX round-trips when it fits", maxText.err !== undefined || expBits !== 8 || eq(E.fromString(maxText.ok).ok, MAX), JSON.stringify(maxText));
 
+// Memory growth detaches the module's buffer, so every copying path must
+// notice and use fresh views. Grow it directly before each path's first use.
+{
+	const mem = E.internals.exports.memory, grow = () => { const before = mem.buffer.byteLength; mem.grow(1); return mem.buffer.byteLength > before; };
+	const w = E.fromParts(false, (1n << 60n) + 1n, 3n, 0).ok; // too wide for the fast path
+	check("grow before add", grow());
+	const sum = E.add(w, w);
+	check("module add after growth", sum.ok !== undefined && eqRat(value(sum.ok), [(1n << 61n) + 2n, 3n]), JSON.stringify(sum.err));
+	check("grow before toString", grow());
+	check("toString after growth", E.toString(third).ok === "1/3", JSON.stringify(E.toString(third)));
+	check("grow before fromParts", grow());
+	const v = E.fromParts(true, 3n, 5n, 1);
+	check("fromParts after growth", v.ok !== undefined && eqRat(value(v.ok), [-6n, 5n]), JSON.stringify(v.err));
+	check("grow before fromString", grow());
+	check("fromString after growth", eqRat(value(ok(E.fromString("0.75"), "fromString after growth")), [3n, 4n]));
+}
+// The module may also grow memory during a call, after the operands went in,
+// so copying the result out must notice too: here pdea_add grows it after
+// computing, which keeps the result but detaches the buffer it was read from.
+{
+	const bytes = readFileSync(path), real = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports;
+	const exports = Object.assign({}, real, { pdea_add() { const status = real.pdea_add(); real.memory.grow(1); return status; } });
+	const G = load(bytes, { fastPath: false, instance: { exports } });
+	const r = G.add(G.fromString("0.25").ok, G.fromString("0.5").ok);
+	check("result copied out after growth inside the call", r.ok !== undefined && eqRat(value(r.ok), [3n, 4n]), JSON.stringify(r));
+}
+
 // Cost of one small add through the bridge (records copied in and out).
 const a = s("1.25"), b = s("0.5");
 for (let i = 0; i < 20000; i++) E.add(a, b);

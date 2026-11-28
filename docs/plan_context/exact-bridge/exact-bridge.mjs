@@ -60,12 +60,15 @@ export function load(bytes, options = {}) {
 	}
 	const base = x.pdea_scratch();
 	if (base % 4 !== 0) throw new Error("pdea module: scratch is not 4-byte aligned");
-	// Views are cached and rebuilt only when memory grows (growth detaches
-	// the old buffer); building them per call tripled the cost of an add.
-	let buf = null, u8 = null, i32 = null, dv = null;
+	// Views are cached and rebuilt only when memory grows; building them per
+	// call tripled the cost of an add. Growth detaches the old buffer, which
+	// empties every view on it, so an empty i32 means rebuild. Reading
+	// x.memory.buffer each time instead cost about 50 ns per module add in
+	// V8, where the getter is a call into C++ (seen with perf).
+	let u8 = null, i32 = null, dv = null;
 	const refresh = () => {
-		if (x.memory.buffer !== buf) {
-			buf = x.memory.buffer;
+		if (i32 === null || i32.length === 0) {
+			const buf = x.memory.buffer;
 			u8 = new Uint8Array(buf, base, 376);
 			i32 = new Int32Array(buf, base, 94);
 			dv = new DataView(buf, base, 376);
@@ -200,5 +203,10 @@ export function load(bytes, options = {}) {
 		},
 		selftest: () => x.pdea_selftest(),
 		moduleBytes: bytes.length,
+		// The pieces each operation is built from, for ladder.mjs to time one by one.
+		internals: { put, get, result, exports: x, L, offsets: { A, B, OUT } },
 	};
 }
+
+// Exported for ladder.mjs, which times the bridge piece by piece.
+export const internals = { encode, decode };

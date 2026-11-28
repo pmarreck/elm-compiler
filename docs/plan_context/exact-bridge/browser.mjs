@@ -1,5 +1,5 @@
 // Runs bench.mjs in a headless browser and prints its results.
-// Usage: node browser.mjs MODULE.wasm chromium|firefox [BROWSER_EXECUTABLE]
+// Usage: node browser.mjs [--bench=bench.mjs|ladder.mjs] MODULE.wasm chromium|firefox [BROWSER_EXECUTABLE]
 //
 // Serves this directory's bridge files and the module on 127.0.0.1 only, with
 // the cross-origin isolation headers that give performance.now() its finest
@@ -14,11 +14,11 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { format } from "./bench.mjs";
-
-const [wasmPath, kind, exe = kind] = process.argv.slice(2);
-if (!wasmPath || !["chromium", "firefox"].includes(kind)) {
-	console.error("usage: node browser.mjs MODULE.wasm chromium|firefox [BROWSER_EXECUTABLE]");
+const argv = process.argv.slice(2), benchArg = argv.find((a) => a.startsWith("--bench="));
+const benchFile = benchArg ? benchArg.slice(8) : "bench.mjs";
+const [wasmPath, kind, exe = kind] = argv.filter((a) => a !== benchArg);
+if (!wasmPath || !["chromium", "firefox"].includes(kind) || !["bench.mjs", "ladder.mjs"].includes(benchFile)) {
+	console.error("usage: node browser.mjs [--bench=bench.mjs|ladder.mjs] MODULE.wasm chromium|firefox [BROWSER_EXECUTABLE]");
 	process.exit(2);
 }
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,12 +26,13 @@ const wasm = readFileSync(wasmPath);
 const page = `<!doctype html><meta charset="utf-8"><title>bench</title><script type="module">
 const post = (body) => fetch("/result", { method: "POST", body: JSON.stringify(body) });
 try {
-	const { run } = await import("/bench.mjs");
+	const { run } = await import("/${benchFile}");
 	const bytes = new Uint8Array(await (await fetch("/pdea.wasm")).arrayBuffer());
 	post({ userAgent: navigator.userAgent, isolated: self.crossOriginIsolated, out: await run(bytes) });
 } catch (e) { post({ error: String(e && e.stack || e) }); }
 </script>`;
-const files = { "/bench.mjs": "bench.mjs", "/exact-bridge.mjs": "exact-bridge.mjs", "/fast.mjs": "fast.mjs" };
+const { format } = await import(`./${benchFile}`);
+const files = { "/bench.mjs": "bench.mjs", "/ladder.mjs": "ladder.mjs", "/exact-bridge.mjs": "exact-bridge.mjs", "/fast.mjs": "fast.mjs" };
 const isolation = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin" };
 
 let child = null, profile = null, timer = null;

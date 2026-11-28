@@ -12,7 +12,7 @@ import { load, loadAsync, equal } from "./exact-bridge.mjs";
 const now = () => performance.now();
 let sink;
 
-function bench(label, f) {
+export function bench(label, f) {
 	const warmEnd = now() + 200;
 	for (let i = 0; i < 20000 && now() < warmEnd; i++) sink = f(i);
 	let n = 1;
