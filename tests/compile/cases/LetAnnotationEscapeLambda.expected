@@ -12,11 +12,11 @@ But the type annotation on `b` says it should be:
 
     h
 
-Hint: Your type annotation uses type variable `h` which means ANY type of value
-can flow through. But your code connects `h` to a type that an enclosing
-definition fixes, such as the type of one of its arguments, so it cannot be ANY
-type here. Remove `h` from this type annotation, or give the enclosing
+Hint: Your type annotation uses type variable `h` which means any value (Int,
+Float, String, Bool, List, etc.) can flow through, but your code connects `h` to
+a type that an enclosing definition fixes, such as the type of one of its
+arguments. Remove `h` from this type annotation, or give the enclosing
 definition a type annotation that uses `h` too: an annotation shares its type
 variables with the annotations nested inside its definition.
 
-Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!
+Read <https://elm-lang.org/0.19.4/type-annotations> for more advice!

@@ -14,21 +14,21 @@ But `A` needs the 1st argument to be:
 
 -- TYPE MISMATCH -- cases/LetAnnotationEscapeWithMismatch.elm:16:9
 
-The type annotation on `b` uses type variable `attributes`, which means ANY type
-can flow through:
+The type annotation on `b` uses type variable `attributes`, which means any
+value (Int, Float, String, Bool, List, etc.) can flow through:
 
 16|         b attributes =
             ^
     attributes -> { value : String }
 
 But `b` depends on something from outside its definition whose type involves
-`attributes`, so `attributes` cannot be ANY type here.
+`attributes`, so `attributes` cannot be any type here.
 
 Hint: Remove `attributes` from this type annotation, or give the enclosing
 definition a type annotation that uses `attributes` too: an annotation shares
 its type variables with the annotations nested inside its definition.
 
-Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!
+Read <https://elm-lang.org/0.19.4/type-annotations> for more advice!
 
 -- TYPE MISMATCH -- cases/LetAnnotationEscapeWithMismatch.elm:21:13
 

@@ -3,12 +3,12 @@
 , filelock, filepath, ghc-prim, haskeline, HTTP, http-client
 , http-client-tls, http-types, language-glsl, lib, mtl, network
 , parsec, process, scientific, SHA, snap-core, snap-server
-, template-haskell, time, unordered-containers, utf8-string, vector
+, template-haskell, time, unordered-containers, utf8-string
 , zip-archive
 }:
 mkDerivation {
   pname = "elm";
-  version = "0.19.3";
+  version = "0.19.4";
   src = ./.;
   isLibrary = false;
   isExecutable = true;
@@ -18,7 +18,7 @@ mkDerivation {
     ghc-prim haskeline HTTP http-client http-client-tls http-types
     language-glsl mtl network parsec process scientific SHA snap-core
     snap-server template-haskell time unordered-containers utf8-string
-    vector zip-archive
+    zip-archive
   ];
   homepage = "https://elm-lang.org";
   license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";

@@ -12,9 +12,11 @@ But the type annotation on `island` says it should be:
 
     { x : a, y : b, length : Float }
 
-Hint: Your type annotation uses type variable `a` which means ANY type of value
-can flow through, but your code is saying it specifically wants a `Float` value.
-Maybe change your type annotation to be more specific? Maybe change the code to
-be more general?
+Hint: Your type annotation uses type variable `b` which means any value (Int,
+Float, String, Bool, List, etc.) can flow through, but your code connects `b` to
+a type that an enclosing definition fixes, such as the type of one of its
+arguments. Remove `b` from this type annotation, or give the enclosing
+definition a type annotation that uses `b` too: an annotation shares its type
+variables with the annotations nested inside its definition.
 
-Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!
+Read <https://elm-lang.org/0.19.4/type-annotations> for more advice!

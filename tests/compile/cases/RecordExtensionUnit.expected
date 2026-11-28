@@ -1,7 +1,7 @@
 -- BAD RECORD EXTENSION -- cases/RecordExtensionUnit.elm:15:16
 
-The `Extensible` type alias extends a record with its `extension` argument, so
-that argument must be a record type or a type variable. This is neither:
+The `Extensible` type alias extends a record with its 1st argument, so that
+argument must be a record type or a type variable. This is neither:
 
 15|     Extensible () data
                    ^^

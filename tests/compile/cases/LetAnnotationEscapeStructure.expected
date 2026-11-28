@@ -1,17 +1,17 @@
 -- TYPE MISMATCH -- cases/LetAnnotationEscapeStructure.elm:22:9
 
-The type annotation on `items` uses type variable `a`, which means ANY type can
-flow through:
+The type annotation on `items` uses type variable `a`, which means any value
+(Int, Float, String, Bool, List, etc.) can flow through:
 
 22|         items =
             ^^^^^
-    List a
+    List.List a
 
 But `items` depends on something from outside its definition whose type involves
-`a`, so `a` cannot be ANY type here.
+`a`, so `a` cannot be any type here.
 
 Hint: Remove `a` from this type annotation, or give the enclosing definition a
 type annotation that uses `a` too: an annotation shares its type variables with
 the annotations nested inside its definition.
 
-Read <https://elm-lang.org/0.19.3/type-annotations> for more advice!
+Read <https://elm-lang.org/0.19.4/type-annotations> for more advice!
