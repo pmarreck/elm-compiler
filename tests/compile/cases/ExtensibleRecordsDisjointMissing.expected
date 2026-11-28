@@ -1,0 +1,31 @@
+-- TYPE MISMATCH -- cases/ExtensibleRecordsDisjointMissing.elm:20:5
+
+Something is off with the body of the `bad` definition:
+
+20|     apply hurtHull { f = 1 }
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+This `apply` call produces:
+
+    { a | f : Float, hull : Float }
+
+But the type annotation on `bad` says it should be:
+
+    { f : Float }
+
+-- TYPE MISMATCH -- cases/ExtensibleRecordsDisjointMissing.elm:20:20
+
+The 2nd argument to `apply` is not what I expect:
+
+20|     apply hurtHull { f = 1 }
+                       ^^^^^^^^^
+This argument is a record of type:
+
+    { f : Float }
+
+But `apply` needs the 2nd argument to be:
+
+    { a | f : Float, hull : Float }
+
+Hint: I always figure out the argument types from left to right. If an argument
+is acceptable, I assume it is “correct” and move on. So the problem may actually
+be in one of the previous arguments!
