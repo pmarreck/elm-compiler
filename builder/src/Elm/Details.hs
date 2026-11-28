@@ -386,7 +386,7 @@ verifyDep writer (Env key _ cache manager _ _) depsMVar solution pkg details@(So
       if exists
         then
           do  Reporting.report key Reporting.DCached
-              maybeCache <- File.readBytes dArtifactCache (R.package cache pkg vsn </> "artifacts.dat")
+              maybeCache <- File.readBytes dArtifactCache (R.artifacts cache pkg vsn)
               case maybeCache of
                 Nothing ->
                   build writer key cache depsMVar pkg details fingerprint Set.empty
@@ -474,7 +474,7 @@ build writer key cache depsMVar pkg (Solver.Details vsn _) f fs =
 
                                 Just results ->
                                   let
-                                    path = R.package cache pkg vsn </> "artifacts.dat"
+                                    path = R.artifacts cache pkg vsn
                                     ifaces = gatherInterfaces exposedDict results
                                     objects = gatherObjects results
                                     artifacts = Artifacts ifaces objects

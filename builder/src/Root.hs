@@ -33,6 +33,7 @@ module Root
   , registry
   , package
   , packageRoot
+  , artifacts
   --
   , getReplCache
   , getReplTmpRoot
@@ -90,6 +91,28 @@ findRootHelp dirs =
 
 
 
+-- BUILD
+--
+-- Stock Elm names its compiled caches after the compiler's version alone and
+-- reuses whatever any compiler of that version left there. This fork reports
+-- upstream's version, so that projects and packages need no edits to use it,
+-- and naming its caches the same way would mix its compiled code with stock
+-- Elm's: a project switching to the fork for a code-generation fix would keep
+-- stock Elm's output for every unchanged module. So compiled code (elm-stuff
+-- and package artifacts) is named after the compiler's own source as well.
+-- Downloaded package sources and the registry hold no compiled code and stay
+-- shared under the version.
+--
+-- The Nix build substitutes a hash of the exact source it compiles for "dev"
+-- below, so builds of different sources never share compiled code. Other
+-- builds, such as `cabal build` while developing, all use "dev".
+
+
+build :: String
+build = "dev"
+
+
+
 -- STUFF
 
 
@@ -98,7 +121,7 @@ newtype Stuff = Stuff FilePath
 
 getStuff :: Root -> IO Stuff
 getStuff (Root root) =
-  do  let dir = root </> "elm-stuff" </> V.toChars V.compiler
+  do  let dir = root </> "elm-stuff" </> (V.toChars V.compiler ++ "-" ++ build)
       Dir.createDirectoryIfMissing True dir
       return (Stuff dir)
 
@@ -219,6 +242,12 @@ package (PackageCache dir) name version =
 packageRoot :: PackageCache -> Pkg.Name -> V.Version -> Root
 packageRoot c p v =
   Root (package c p v)
+
+
+-- | A package's compiled artifacts, named after this build (see BUILD).
+artifacts :: PackageCache -> Pkg.Name -> V.Version -> FilePath
+artifacts c p v =
+  package c p v </> ("artifacts-" ++ build ++ ".dat")
 
 
 

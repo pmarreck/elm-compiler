@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# The fork reports upstream's version, so projects and packages need no edits
+# to use it. Stock Elm names its compiled caches after that version alone and
+# reuses whatever any compiler of the version left there. If the fork did the
+# same, someone switching from stock Elm to the fork for a code-generation fix
+# would keep the stock compiler's output for every unchanged module and
+# package until they deleted their caches.
+#
+# This test plants compiled code where a stock compiler of the same version
+# keeps it, compiled from a different source than the one on disk, and
+# requires the compiler under test to ignore it:
+#
+#   elm-stuff/<version>/                          a project's modules
+#   $ELM_HOME/<version>/packages/elm/core/<v>/artifacts.dat   a package
+#
+# The planted code is the compiler under test's own output for the modified
+# source, so a compiler that read it would visibly build the modified program.
+#
+# Usage: tests/cache/separate [ELM]
+#
+# ELM defaults to `elm` on PATH. ELM_HOME must hold the pinned packages, as
+# `nix develop` and the Nix check arrange; the test works on a private copy.
+set -euo pipefail
+
+elm="${1:-elm}"
+case "$elm" in
+	*/*) elm="$(cd "$(dirname "$elm")" && pwd -P)/$(basename "$elm")" ;;
+esac
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+bound=60
+scratch="$(mktemp -d)"
+trap 'rm -r -- "$scratch"' EXIT
+
+fail() {
+	echo "FAIL: $*" >&2
+	exit 1
+}
+
+version="$(timeout "$bound" "$elm" --version)"
+case "$version" in
+	[0-9]*.[0-9]*.[0-9]*) ;;
+	*) fail "elm --version printed '$version', not a version" ;;
+esac
+
+# A private, writable package cache without compiled artifacts, so planting
+# never touches the real one and every package is compiled here.
+: "${ELM_HOME:?ELM_HOME must hold the pinned packages}"
+[ -d "$ELM_HOME/$version/packages" ] || fail "no packages in $ELM_HOME/$version/packages"
+mkdir -p "$scratch/home/$version"
+cp -RL "$ELM_HOME/$version/packages" "$scratch/home/$version/packages"
+chmod -R u+w "$scratch/home"
+find "$scratch/home" -name 'artifacts*.dat' -exec rm -- {} +
+export ELM_HOME="$scratch/home"
+
+# project DIR VALUE: Main imports Foo, whose x is VALUE, and uses List.sum
+# from elm/core.
+project() {
+	mkdir -p "$1/src"
+	cp "$root/nix/smoke/elm.json" "$1/elm.json"
+	chmod u+w "$1/elm.json"
+	cat >"$1/src/Main.elm" <<'EOF'
+module Main exposing (main)
+
+import Foo
+
+
+main : Program () Int ()
+main =
+    Platform.worker
+        { init = \_ -> ( Foo.x + List.sum [ 1, 2 ], Cmd.none )
+        , update = \_ model -> ( model, Cmd.none )
+        , subscriptions = \_ -> Sub.none
+        }
+EOF
+	printf 'module Foo exposing (x)\n\n\nx : Int\nx =\n    %s\n' "$2" >"$1/src/Foo.elm"
+}
+
+build() {
+	if ! (cd "$1" && timeout "$bound" "$elm" make src/Main.elm --output=main.js >log 2>&1); then
+		cat "$1/log" >&2
+		fail "building $1 failed"
+	fi
+}
+
+# The one directory a build left under elm-stuff.
+only_stuff() {
+	local found
+	found="$(find "$1/elm-stuff" -mindepth 1 -maxdepth 1 -type d)"
+	case "$found" in
+		"" | *$'\n'*) fail "expected one directory under $1/elm-stuff, found: ${found:-none}" ;;
+	esac
+	echo "$found"
+}
+
+# 1. Project modules. "stale" compiles Foo with x = 2; "app" has x = 1. The
+# app's cache moves to the stock location, with Foo compiled from x = 2.
+project "$scratch/stale" 2
+build "$scratch/stale"
+project "$scratch/app" 1
+build "$scratch/app"
+stale_stuff="$(only_stuff "$scratch/stale")"
+own="$(only_stuff "$scratch/app")"
+stock="$scratch/app/elm-stuff/$version"
+for file in Foo.elmi Foo.elmo Main.elmo; do
+	[ -f "$own/$file" ] || fail "the build cached no $file in $own"
+done
+grep -q 'Foo\$x = 2;' "$scratch/stale/main.js" || fail "the stale project's output does not set Foo.x to 2"
+if [ "$own" != "$stock" ]; then
+	cp -Rp "$own" "$stock"
+	rm -r -- "$own"
+fi
+cp -p "$stale_stuff/Foo.elmo" "$stock/Foo.elmo"
+build "$scratch/app"
+if grep -q 'Foo\$x = 2;' "$scratch/app/main.js"; then
+	fail "the build reused Foo as compiled in elm-stuff/$version (x = 2) instead of compiling src/Foo.elm (x = 1)"
+fi
+grep -q 'Foo\$x = 1;' "$scratch/app/main.js" || fail "the app's output does not set Foo.x to 1"
+
+# 2. Package artifacts. Compile elm/core with List.sum starting from 424242
+# instead of 0, restore the source, and leave those artifacts under the stock
+# name.
+core="$(find "$ELM_HOME/$version/packages/elm/core" -mindepth 1 -maxdepth 1 -type d)"
+case "$core" in
+	"" | *$'\n'*) fail "expected one elm/core version, found: ${core:-none}" ;;
+esac
+list="$core/src/List.elm"
+cp -p "$list" "$scratch/List.elm.original"
+sed -i 's/^  foldl (+) 0 numbers$/  foldl (+) 424242 numbers/' "$list"
+grep -q '424242' "$list" || fail "could not modify List.sum in $list"
+# Part 1 compiled elm/core already; start it over from the modified source.
+find "$core" -maxdepth 1 -name 'artifacts*.dat' -exec rm -- {} +
+
+project "$scratch/modified" 1
+build "$scratch/modified"
+grep -q '424242' "$scratch/modified/main.js" || fail "the output does not use the modified List.sum"
+written="$(find "$core" -maxdepth 1 -name 'artifacts*.dat')"
+case "$written" in
+	"" | *$'\n'*) fail "expected one artifacts file in $core, found: ${written:-none}" ;;
+esac
+
+cp -p "$scratch/List.elm.original" "$list"
+if [ "$written" != "$core/artifacts.dat" ]; then
+	mv -- "$written" "$core/artifacts.dat"
+fi
+project "$scratch/fresh" 1
+build "$scratch/fresh"
+if grep -q '424242' "$scratch/fresh/main.js"; then
+	fail "the build reused elm/core as compiled in artifacts.dat (modified List.sum) instead of compiling its source"
+fi
+
+echo "compiled code under the stock names was ignored: elm-stuff/$version and artifacts.dat"

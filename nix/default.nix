@@ -36,6 +36,13 @@ let
     ];
   };
 
+  # Names this build's compiled caches (elm-stuff/<version>-<key>/ and each
+  # package's artifacts-<key>.dat; see BUILD in builder/src/Root.hs): part of
+  # the store hash of exactly the source the compiler is built from. It
+  # changes whenever that source does, and only then, so no two different
+  # compilers share compiled code and stock Elm's caches are never read.
+  buildKey = builtins.substring 11 12 "${elmSource}";
+
   # Elm packages for the reactor build and the smoke test, generated from
   # reactor/elm.json by nix/update-generated.
   reactorSources = import ./reactor-elm-srcs.nix;
@@ -189,6 +196,9 @@ let
               else
                 throw "nix/elm.nix is for Elm ${drv.version}, but elm.cabal says ${version}. Run nix/update-generated.";
             src = elmSource;
+            postPatch = (drv.postPatch or "") + ''
+              substituteInPlace builder/src/Root.hs --replace-fail 'build = "dev"' 'build = "${buildKey}"'
+            '';
             # nixpkgs disables parallel module builds for Elm because they break
             # its compilation most of the time.
             enableParallelBuilding = false;
@@ -312,7 +322,9 @@ in
         '';
 
     # Damages each file the compiler caches in elm-stuff in turn and requires
-    # the next build to rebuild or report CORRUPT CACHE, never to hang.
+    # the next build to rebuild or report CORRUPT CACHE, never to hang. Then
+    # requires the compiler to ignore code compiled where stock Elm of the
+    # same version keeps it.
     cache =
       pkgs.runCommand "elm-cache-tests"
         {
@@ -322,10 +334,12 @@ in
           ${elmHome}
           mkdir -p repo/tests/cache repo/nix
           cp ${../tests/cache/run} repo/tests/cache/run
+          cp ${../tests/cache/separate} repo/tests/cache/separate
           cp -r ${./smoke} repo/nix/smoke
           chmod -R u+w repo
           cp ${smokeElmJson} repo/nix/smoke/elm.json
           bash repo/tests/cache/run elm
+          bash repo/tests/cache/separate elm
           touch "$out"
         '';
 
