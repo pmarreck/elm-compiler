@@ -14,7 +14,6 @@ import qualified Data.Dups as Dups
 import qualified Data.List as List
 import qualified Data.List.Utils as List
 import qualified Data.Map.Strict as Map
-import qualified Data.Map.Merge.Strict as Map
 import qualified Data.Maybe as Maybe
 import qualified Data.OneOrMore as OOM
 import GHC.Int (Int(..))
@@ -605,20 +604,24 @@ addUnused warn bindings escapedLocals allLocals warnings =
 -- ADD LOCALS
 
 
+-- Only the new names are visited: each is looked up in the environment, and
+-- the new locals are then unioned in. Merging the bindings with the whole
+-- environment instead would rebuild every top-level and imported name for
+-- each binding group, which made canonicalizing a module quadratic in its
+-- number of definitions. Shadowing errors come in ascending name order, as
+-- the merge produced them.
 addLocals :: Map.Map N.Name A.Region -> Env.Env -> Result Env.Env
 addLocals bindings (Env.Env home values ts cs bs qvs qts qcs) =
-  update <$>
-    Map.mergeA (Map.mapMissing goLeft) (Map.mapMissing goRight) (Map.zipWithAMatched goBoth) bindings values
+  update <$> Map.traverseWithKey check bindings
   where
-    update newValues  = Env.Env home newValues ts cs bs qvs qts qcs
-    goLeft _ region   = Env.Local region
-    goRight _ value   = value
-    goBoth n region v =
-      case v of
-        Env.Foreign _ _ -> pure $ Env.Local region
-        Env.Foreigns _  -> pure $ Env.Local region
-        Env.Local r     -> throw $ E.Shadowing n r region
-        Env.TopLevel r  -> throw $ E.Shadowing n r region
+    update locals = Env.Env home (Map.union locals values) ts cs bs qvs qts qcs
+    check n region =
+      case Map.lookup n values of
+        Nothing                -> pure $ Env.Local region
+        Just (Env.Foreign _ _) -> pure $ Env.Local region
+        Just (Env.Foreigns _)  -> pure $ Env.Local region
+        Just (Env.Local r)     -> throw $ E.Shadowing n r region
+        Just (Env.TopLevel r)  -> throw $ E.Shadowing n r region
 
 
 
