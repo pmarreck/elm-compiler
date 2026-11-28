@@ -123,3 +123,16 @@ result that does not fit becomes the best rational approximation that
 fits. The pdea agent was asked to add total exports (status 4 marks an
 inexact result) next to the checked ones, which keep returning "does not
 fit", and to define the approximation's tie rule in the amended spec.
+
+## The split is a build-time choice (owner, 2026-11-28 01:30)
+
+When the freeze was relayed, exact128-e12 (12-bit exponent, about 10^616,
+44 decimal places instead of 46) was not shown to the owner; e8 tops out
+near 2.8 x 10^70. His direction: make the exponent/payload divide
+configurable at compile time, lowered to literal constants, so it is easy
+to change. pdea's core is already `Exact<W, const EXP, const LEN>`, so the
+remaining work is a build-time profile selection for the WASM module, an
+exported profile description the Elm bridge checks, and vectors and
+proofs kept generic over the profile. exact128-e8 remains the default
+build. The 40-byte ABI v2 records do not change between profiles; a
+serialized Exact is portable only between builds of the same profile.
