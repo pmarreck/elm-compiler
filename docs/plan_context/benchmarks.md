@@ -167,3 +167,38 @@ noise, wall ratios inside the sample ranges. Growth is identical in both
 builds. The alias chain itself grows explosively in upstream too
 (allocation ×1.6, ×2.5, ×3.4 per two levels; about 22 s at 20 levels and
 over 60 s at 40): a separate plan item.
+
+## The 0.19.4 fix commits (2026-11-27)
+
+Each clean commit against 0.19.4-beta (0b0d3f8d), and all of them (this
+fork's main at 904b85e4) against the beta with only 75340ed8. The beta
+runs out of memory on quiet_depths, so only the last comparison includes
+it; the others use the generated, alias-chain and reactor workloads. Every
+compiler got its own package cache. 5 samples each, 1 and 12 cores;
+allocation ratios (candidate / base, medians):
+
+| Commit | gen 200 | gen 1600 | alias 10 | alias 16 | reactor | qd |
+|---|---|---|---|---|---|---|
+| 92dc766f cascade | 1.0011 / 0.9998 | 1.0000 / 0.9999 | 0.9997 / 0.9997 | 0.9999 / 1.0000 | 0.9999 / 0.9996 | |
+| 30a57c81 escape | 1.0001 / 1.0009 | 1.0004 / 1.0005 | 1.0006 / 0.9997 | 1.0000 / 1.0000 | 1.0003 / 1.0010 | |
+| 446c4e73 record extension | 1.0001 / 1.0000 | 1.0000 / 1.0000 | 1.0015 / 1.0006 | 1.0001 / 1.0001 | 1.0028 / 1.0028 | |
+| 121c4b28 truncated cache | 1.0000 / 1.0005 | 1.0000 / 1.0000 | 1.0007 / 0.9995 | 1.0000 / 1.0000 | 0.9999 / 0.9998 | |
+| f4ccbc8a recursive groups | 1.0089 / 1.0088 | 1.0010 / 1.0010 | 1.0146 / 1.0129 | 1.0015 / 1.0014 | 1.0109 / 1.0111 | |
+| 75340ed8 extensible records | 0.9998 / 1.0001 | 1.0001 / 0.9999 | 0.9986 / 0.9998 | 1.0001 / 1.0000 | 1.0001 / 1.0003 | |
+| all fixes | 1.0093 / 1.0088 | 1.0014 / 1.0014 | 1.0165 / 1.0148 | 1.0016 / 1.0016 | 1.0152 / 1.0142 | 1.0149 / 1.0115 |
+
+(1 core / 12 cores.) Wall-time ratios are inside the sample ranges
+everywhere, peak memory is unchanged, and the growth ratios between sizes
+are the same in every pair.
+
+- The recursive-group fix adds a roughly constant 2 MB: the beta skipped
+  optimizing and storing every recursive function, elm/core's included,
+  so it did less work by producing wrong output. 0.19.3 does this work.
+  The ratio falls with size (1.5% at the smallest, 0.1% at the largest).
+- The record-extension fix costs 0.28% on the reactor build, which
+  compiles 14 packages from scratch: type declarations are canonicalized a
+  second time to check alias applications. Checking only declarations
+  that apply an alias with arguments would remove most of it.
+- All fixes together are the sum of these.
+- 0.19.4 itself is faster than 0.19.3 on the alias chain (alias 16:
+  about 1.2 s against 2.4 s), an upstream improvement.

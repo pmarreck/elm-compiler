@@ -7,7 +7,6 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 
 ## Requirements from quiet_depths (context: docs/plan_context/quiet-depths-briefing.md)
 
-- [x] Reduce the let-annotation Type.Solve crash to a single-file SSCCE and fix it: rigid variables escaping into an enclosing scope now report TYPE MISMATCH with a hint (done 2026-11-27 18:12 EST)
 - [ ] Benchmark every compiler fix against the previous build (wall time and allocations, 1 and 12 cores, real corpus plus generated size sweep) (owner requirement 2026-11-27; context: docs/plan_context/benchmarks.md)
 - [ ] Adopt performance-profile for ./bm and ./big_o with history outside the repo, before the Num work
 - [ ] Profile the superlinear growth of one large module (allocation x2.6 from 800 to 1600 generated functions), present in upstream too
@@ -20,7 +19,8 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 - [x] After all reported bugs are fixed: README section listing the fixed upstream issues with links (owner request 2026-11-27) (done 2026-11-27 19:25 EST)
 - [x] Port every fix onto upstream's 0.19.4 branch (0b0d3f8d, tagged 0.19.4-beta) as one clean commit each, parent 0b0d3f8d, compiler files only, merged via port-0.19.4 into local main; two more fix beta regressions (#2365, extensible-record memory blowup) (context: docs/plan_context/port-0.19.4.md; done 2026-11-27 21:00 EST; local, not pushed)
 - [ ] Owner decision: should the fork's main follow 0.19.4-beta (local main now does) or stay on the 0.19.3 release while port-0.19.4 carries the clean commits? Pushing main waits on this (context: docs/plan_context/port-0.19.4.md)
-- [ ] Benchmark the six 0.19.4 fix commits against 0.19.4-beta and all fixes together, and record them in docs/plan_context/benchmarks.md
+- [x] Benchmark the six 0.19.4 fix commits against 0.19.4-beta and all fixes together, and record them in docs/plan_context/benchmarks.md: no wall-time or growth change; recursive groups add about 2 MB of real work the beta skipped, record extensions 0.28% on package builds (done 2026-11-27 21:30 EST)
+- [ ] Optional: limit the record-extension recheck to declarations that apply an alias with arguments, to remove its 0.28% on package builds
 - [ ] Rewrite README, FORK.md and docs/upstream-issues.md for the chosen base, citing the clean commits and Elm 0.19.3 and 0.19.4-beta (waits on the owner decision)
 - [ ] Investigate elm/compiler #2368 (a killed build can leave a newer .elmi than d.dat, so a later build misses type errors)
 - [ ] Shorten tests/cache/run (84 s for 56 builds) without weakening it, for example by running cases in parallel
