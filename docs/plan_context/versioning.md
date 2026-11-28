@@ -1,6 +1,33 @@
 # Versioning
 
-## Decision (owner, 2026-11-27)
+## Current decision (owner, 2026-11-27 22:50)
+
+The fork follows upstream's 0.19.4 development branch (tag 0.19.4-beta,
+commit 0b0d3f8d). Its version label is the upstream version plus build
+metadata: `<upstream version>+rN-HHHHHH`, today `0.19.4-beta+rN-HHHHHH`.
+Under semantic-version precedence build metadata is ignored, so the label
+sorts with upstream's 0.19.4-beta, which is accurate: the language and every
+compatibility rule are upstream's.
+
+The label goes on tags, release names and documentation. The compiler itself
+keeps reporting plain `0.19.4`: Elm's version type is three integers, an
+application's `elm.json` must name exactly the compiler's version, Cabal
+versions cannot carry a suffix, and tools that run `elm --version` may
+expect X.Y.Z. So projects, packages, error-message links and tools see stock
+Elm 0.19.4, and switching to the fork needs no edits.
+
+Because Elm names its compiled caches after the version alone, the fork
+names its own after its build as well (elm-stuff/0.19.4-KEY/ and each
+package's artifacts-KEY.dat, where KEY comes from the store hash of the
+compiler's source), so it never reuses code stock Elm compiled (commit
+62402e24, owner choice 2026-11-27 22:52).
+
+Still open: what N counts (all commits or those since the fork point), and
+how the numeric line is labeled.
+
+The rest of this file records the earlier scheme, which this replaces.
+
+## Earlier decision (owner, 2026-11-27 18:50; superseded)
 
 Two lines of releases, each named from the upstream version the fork is
 based on, with a `0` appended so it always sorts above that version:

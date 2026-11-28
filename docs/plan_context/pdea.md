@@ -1,0 +1,67 @@
+# Policy-Driven Exact Arithmetic (PDEA)
+
+The owner supplied the specification on 2026-11-27 as the requirements for
+the fork's exact numeric type:
+
+- [pdea/policy-driven-exact-arithmetic.md](pdea/policy-driven-exact-arithmetic.md),
+  v0.1: the mathematical model `(n / d) * 2^e` in canonical form, the logical
+  bit budget, symbolic overflow, the algorithms, execution limits, the Rust
+  core, the WASM boundary and interchange.
+- [pdea/pdea-elm-addendum-v0.2.md](pdea/pdea-elm-addendum-v0.2.md): Elm
+  integration. It supersedes v0.1 on Elm compatibility, policy binding and
+  syntax: the new domain is additive and opt-in, policies live in types,
+  phantom types come before const-like type arguments.
+
+Both are proposals. Nothing in them has been implemented or measured.
+
+## Owner direction since (2026-11-27)
+
+- **Policies decide totality.** "The spec says that you can define a
+  policy, and the policy could (and should) be able to enforce decisions
+  such as this. If it doesn't, we should modify the spec to make it
+  possible." Here, "this" is quiet_depths' requirement that `+`, `-`, `*` and
+  comparisons always return a number, never a Maybe or Result. So the two
+  documents do not conflict: total arithmetic is one policy among others.
+- **Exact is a new built-in numeric type**, with the spec's aliases and
+  extensions (budget arguments such as `Exact 64 ...`).
+- **An example policy to support:** every number representable and finite
+  between -MAX(64) and +MAX(64), where +MAX(64) is mantissa 2^64 - 1 at
+  exponent 0; a nonzero result smaller in magnitude than MIN(64) becomes
+  -MIN(64) or +MIN(64), where MIN(64) is mantissa 1 at the smallest exponent
+  representable in 64 bits (the owner estimates -63).
+- **The arithmetic runs in WASM compiled from the Rust core.** Kernel
+  JavaScript is only the bridge.
+
+## Amendments the spec needs
+
+1. Section 3.3 requires a configurable execution limit on every operation.
+   A total policy needs "no per-operation limit" as a valid setting;
+   exhausting memory is then a host failure, as for any Elm program.
+2. Section 5.1 allows saturation only with an explicit interval and a result
+   marked as clipped, and forbids it for an unrepresentable value inside the
+   interval. The example policy needs saturation that returns a plain value
+   of the type, a rule for underflow to ±MIN (the spec has no underflow
+   concept), and a rounding rule for in-range results that do not fit the
+   budget.
+3. Addendum section 6.3 makes comparison return a Result and keeps Exact out
+   of `comparable`. Under a total policy (no exceeded states, no work limit),
+   comparison is total, so that policy can offer an infallible comparison.
+
+## Open questions for the owner
+
+- **MAX(64) and MIN(64) against the bit budget.** Under the spec's cost
+  `2 + L(n) + L(d) + L(|e|)`, 2^64 - 1 at exponent 0 costs 68 bits, so it
+  does not fit a 64-bit budget, while 2^(2^59) does. The example range is
+  therefore a separate policy from the budget. Which does "64" name: the
+  budget, the range, or both under a different cost formula?
+- **Rounding inside the range.** 1/3 times a large odd number can exceed any
+  finite budget without leaving the range. Which representable value does
+  the total policy return?
+- **Exponent base.** The spec fixes a binary exponent with odd numerator and
+  denominator. Earlier the owner asked to measure binary, decimal and
+  base-256 exponents. Keep that measurement, or adopt the spec's choice?
+- **Where the Rust core lives.** The spec's `pdea/` workspace is
+  language-neutral, which suggests its own repository consumed by this fork
+  as a flake input; it could also live here.
+- **Name.** The quiet_depths briefing says Num; the spec and the owner's
+  latest direction say Exact. This plan uses Exact from now on.
