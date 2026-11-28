@@ -145,5 +145,7 @@ marks an inexact total result; `pdea_profile` returns the exponent width
 and writes a 24-byte descriptor. An independent node consumer passes 48/48
 on exact128-e8; exact128-e12's total underflow returned status 5, reported
 back and fixed in pdea 5af19f1 (both profiles pass at c9b15b3). Rounding a
-total result takes 140 ms to 17.6 s, also reported. Details:
+total result took 140 ms to 17.6 s, also reported; pdea fe70508 added
+64-bit arithmetic for small operands and bounded the rounding search, and
+in node the reported totals now take 61 to 177 ms. Details:
 docs/plan_context/exact-elm-design.md.

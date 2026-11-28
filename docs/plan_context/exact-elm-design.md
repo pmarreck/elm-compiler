@@ -74,8 +74,9 @@ literals and operators do not change. Nothing here is built yet.
 pdea delivered ABI version 2 (its commits 3787fac and 0f95071): exact128-e8
 by default, exact128-e12 as a second build, total exports next to the
 checked ones, `pdea_profile` describing the build. It fixed exact128-e12's
-total underflow in 5af19f1; the figures below are from c9b15b3, where both
-modules are about 116 KB. The prototype in `exact-bridge/` is not built or
+total underflow in 5af19f1, then added 64-bit arithmetic for small operands
+and bounded its rounding in fe70508, where both modules are about 97 KB.
+Figures are from c9b15b3 unless they say fe70508. The prototype in `exact-bridge/` is not built or
 shipped:
 
 - `exact-bridge.mjs`, the kernel bridge over the module;
@@ -91,7 +92,8 @@ shipped:
   20-character JS string, one UTF-16 code unit per 16-bit word, so Elm's
   `==` (`===` underneath) compares numbers. The 40-character form (one
   byte per character) cost about 350 ns of copying per add on top of the
-  module's own 262 ns; 20 characters cost about 180 ns.
+  module's own 262 ns; 20 characters cost about 180 ns (c9b15b3; about
+  170 ns at fe70508).
 - **Fast path.** When both operands' numerators and denominators are safe
   integers (below 2^53) and the exact result fits the profile, the bridge
   computes it in JavaScript and does not call the module. It covers add,
@@ -106,7 +108,8 @@ shipped:
   every intermediate is checked; pdea's canonical record of a value is
   unique, so an exact answer from either path is the same record. The
   differential test found no difference in 448,306 cases on exact128-e8
-  (seeds 1 and 3) and 224,665 on exact128-e12 (seed 2). Nine deliberately
+  (seeds 1 and 3) and 224,665 on exact128-e12 (seed 2) at c9b15b3, and in
+  224,202 (e8, seed 4) and 224,798 (e12, seed 5) at fe70508. Nine deliberately
   broken fast paths (no gcd reduction, the exponent range or payload one
   too wide, a comparison bound off by one, no cross-canceling in mul, a
   wrong float exponent bias, no overflow guard in toFloat, decoding 54-bit
@@ -122,23 +125,35 @@ shipped:
   Of the fast path's 177 ns the arithmetic is about 19 ns: decoding the two
   operand strings costs about 64 ns and building the result string about
   34 ns. An add with a 61-bit numerator takes about 950 ns in the module.
+- **Cost at fe70508.** pdea's 64-bit path cut the module call for 1.25 +
+  0.5 from 262 ns to 90 ns and the whole trip through the module from
+  439 ns to 256 ns; the 61-bit add from about 950 ns to about 420 ns. The
+  fast path stays at about 165 to 200 ns, so it is now only somewhat faster
+  than the module: both are dominated by the string representation, about
+  100 ns of decoding and encoding per operation on the fast path and
+  about 170 ns of copying on the module path.
 - **No verdict on cost yet** (owner, 2026-11-28). Remaining candidates:
   a representation that needs no decoding, such as an object of numbers
   (BigInt only for wide parts), whose fields Elm's `==` compares
   structurally, which would bring small operations near the 19 ns of the
-  arithmetic but make equality slower (a design choice for the owner);
-  and pdea's own fast paths for operands that fit in 64 bits.
-- **The module's rounding is slow.** A total operation whose result must
-  be rounded takes about 140 ms on exact128-e8 (693 plus a value near
-  2^-92) and up to 17.6 s on exact128-e12, which looks like a search over
-  every exponent. Reported to pdea with the inputs; the fast path does not
-  help here, since it only answers exact results.
+  arithmetic but make equality slower (a design choice for the owner).
+  pdea's 64-bit fast paths are done (fe70508).
+- **The module's rounding is still slow, though bounded now.** At c9b15b3
+  a total operation whose result must be rounded took about 140 ms on
+  exact128-e8 (693 plus a value near 2^-92) and up to 17.6 s on
+  exact128-e12: the search tried every exponent. At fe70508 it starts at
+  the value's own exponent and stops once a direction is strictly worse;
+  in node the six reported inputs take 61 to 85 ms, and 177 ms for one
+  against e12's MIN, with the same records as before. That is still
+  several frames at 60 frames per second. The fast path does not help
+  here, since it only answers exact results.
 - **Bypass switch.** `load(bytes, { fastPath: false })` in the prototype,
   `EXACT_FAST_PATH=0` for the tests. A compiled program has no
   environment, so phase A will read a flag once at startup (assumed: a
   global set before `Elm.init`); the differential test stays the check
   that both settings agree.
-- **Size.** About 116 KB for either profile, so question 3 above (an
+- **Size.** About 97 KB for either profile at fe70508 (116 KB at
+  c9b15b3), so question 3 above (an
   asynchronous step before `init`) stays open: pdea says it is past what
   browsers compile synchronously on the main thread, which still needs
   checking against current browsers.
