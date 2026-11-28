@@ -76,7 +76,10 @@ by default, exact128-e12 as a second build, total exports next to the
 checked ones, `pdea_profile` describing the build. It fixed exact128-e12's
 total underflow in 5af19f1, then added 64-bit arithmetic for small operands
 and bounded its rounding in fe70508, where both modules are about 97 KB.
-Figures are from c9b15b3 unless they say fe70508. The prototype in `exact-bridge/` is not built or
+It cut the work per rounding candidate in f246a87 and added checked
+powers, roots, rounding to integers and integer division in 516e17f;
+e4ce7e5, which has both, is the latest build measured here. Figures are
+from c9b15b3 unless they name a later commit. The prototype in `exact-bridge/` is not built or
 shipped:
 
 - `exact-bridge.mjs`, the kernel bridge over the module;
@@ -136,7 +139,9 @@ shipped:
   building a value, two words swapped when copying out of the module, and
   an `equal` that skips a word. The last two are shared by both bridges, so
   `test.mjs` catches them, not the differential, which compares results
-  through their BigInt parts so that it does not rely on `equal`.
+  through their BigInt parts so that it does not rely on `equal`. At
+  e4ce7e5 it found no difference in 224,192 (e8, seed 8) and 224,453 (e12,
+  seed 9) cases.
 - **Cost now (node 24, exact128-e8).** An add of 1.25 and 0.5 takes 177 ns
   on the fast path, 439 ns through the module, and 262 ns for the module
   call alone; 0.1 + 0.3 takes 206 ns and 0.1 * 0.3 266 ns on the fast path.
@@ -164,18 +169,26 @@ shipped:
   exact128-e12: the search tried every exponent. At fe70508 it starts at
   the value's own exponent and stops once a direction is strictly worse;
   in node the six reported inputs take 61 to 85 ms, and 177 ms for one
-  against e12's MIN, with the same records as before. That is still
-  several frames at 60 frames per second. The fast path does not help
-  here, since it only answers exact results.
+  against e12's MIN, with the same records as before. At e4ce7e5 the same
+  six take 5 to 39 ms (medians 15.3, 15.4, 14.2, 5.4, 31.1 and 39.1 ms),
+  again with the same records, and a rounded step of the damping loop
+  below takes 42 to 48 ms. That is still more than two frames at 60
+  frames per second. The fast path does not help here, since it only
+  answers exact results.
 - **Conformance.** Both profiles pass all 79 checks with and without the
-  fast path.
+  fast path, at fe70508 and at e4ce7e5.
 - **Bypass switch.** `load(bytes, { fastPath: false })` in the prototype,
   `EXACT_FAST_PATH=0` for the tests. A compiled program has no
   environment, so phase A will read a flag once at startup (assumed: a
   global set before `Elm.init`); the differential test stays the check
   that both settings agree.
+- **New checked exports (516e17f).** Reciprocal, integer power, square
+  and nth root, floor, ceiling, truncation, and quotient and remainder in
+  three conventions (toward zero, Euclidean, and Elm's `modBy`). None
+  rounds. Phase A's API does not include them yet; whether it should is
+  the owner's call, and the bridge would need tests for them first.
 - **Size.** About 97 KB for either profile at fe70508 (116 KB at
-  c9b15b3), so question 3 above (an
+  c9b15b3, 116.5 KB at e4ce7e5 with the new exports), so question 3 above (an
   asynchronous step before `init`) stays open: pdea says it is past what
   browsers compile synchronously on the main thread, which still needs
   checking against current browsers.
@@ -189,7 +202,8 @@ the fast path.
 **Where the time goes on a real loop.** Multiplying by 0.98 (49/50, as
 damping does) through the bridge at pdea fe70508: steps 1 to 9 take the
 fast path, step 10 is exact but too wide for it, and from step 11 nearly
-every step must round. Each rounding took about 85 ms in node. The
+every step must round. Each rounding took about 85 ms in node (about
+45 ms at e4ce7e5). The
 rounded values fill the record (for example an 86-bit numerator over a
 22-bit denominator), as the owner's side agent predicted.
 
@@ -219,13 +233,13 @@ Float64 ends at about 2^-50.5 on damping and 2^-51 on integration.
   the next multiply is usually exact but a few bits wider than 53, so it
   goes to the module (about 0.3 µs), and the step after that rounds again.
 - What decides the speed of such loops is the cost of rounding: 85 ms
-  in the module today. A box-bounded closest value is one continued-fraction
+  in the module at fe70508, about 45 ms at e4ce7e5. A box-bounded closest value is one continued-fraction
   walk over a few exponents. A BigInt version in plain JavaScript takes
   6.4 µs, and a Rust version on 128-bit words should take well under a
   microsecond. Today's full target also reduces to convergents and
   semiconvergents under a size constraint, so it can likely be made about
-  as fast. pdea's current search spends about 0.4 ms on each of about 200
-  candidates.
+  as fast. At fe70508 pdea's search spent about 0.4 ms on each of about
+  200 candidates.
 
 **Recommendation.** Keep the full target for now and ask pdea to bring
 rounding down to microseconds. Adopt the box (boxW, which keeps results

@@ -147,5 +147,12 @@ on exact128-e8; exact128-e12's total underflow returned status 5, reported
 back and fixed in pdea 5af19f1 (both profiles pass at c9b15b3). Rounding a
 total result took 140 ms to 17.6 s, also reported; pdea fe70508 added
 64-bit arithmetic for small operands and bounded the rounding search, and
-in node the reported totals now take 61 to 177 ms. Details:
+in node the reported totals now take 61 to 177 ms. pdea f246a87 cut the
+work per rounding candidate: at e4ce7e5 the same totals take 5 to 39 ms
+with the same records, and a rounded step of a damping loop about 45 ms.
+pdea 516e17f added checked scalar exports to ABI version 2 (`pdea_recip`,
+`pdea_powi`, `pdea_sqrt`, `pdea_root`, `pdea_floor`, `pdea_ceil`,
+`pdea_trunc`, and `pdea_quot_rem`, `pdea_div_euclid` and `pdea_mod_by`,
+which put the quotient at OUT and the remainder at TEXT); the modules grew
+to about 116.5 KB. The Elm side does not use them yet. Details:
 docs/plan_context/exact-elm-design.md.
