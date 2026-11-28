@@ -71,6 +71,14 @@ lists them with the issues they fix.
   it recompiles every local module once. `tests/cache/interrupted`
   interrupts a build at exactly that point, using a named pipe where a
   module's output goes, and checks this.
+- **The first build no longer races with itself over `d.dat`.** When
+  `elm-stuff` has no usable `d.dat`, upstream writes a new one in a
+  background thread and then builds, writing `d.dat` again at the end. On
+  a quick build the two writes race: the build crashes with "resource
+  busy (file is locked)", or the first write lands last and erases the
+  record of compiled modules, so the next build recompiles everything. The
+  first write now finishes before the build starts (present in 0.19.3 and
+  0.19.4-beta; no upstream issue yet).
 - **Recursive functions are generated again.** 0.19.4-beta leaves the first
   definition of every recursive group out of the generated JavaScript, so
   calling a recursive function fails with "ReferenceError: ... is not

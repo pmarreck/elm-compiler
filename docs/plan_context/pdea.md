@@ -90,3 +90,18 @@ Both are proposals. Nothing in them has been implemented or measured.
   as a flake input; it could also live here.
 - **Name.** The quiet_depths briefing says Num; the spec and the owner's
   latest direction say Exact. This plan uses Exact from now on.
+
+## First measurements from the pdea project (2026-11-28 00:37)
+
+The pdea agent measured four unfrozen packed profiles (its write-up:
+`docs/plan_context/exact-64-128-experiment.md` in the pdea repository,
+commit 8e1ae14, local only). A 64-bit word balances at about 24-bit odd
+numerator and denominator and holds 1/10^19; a 128-bit word with an 8-bit
+exponent balances at about 54 bits each and holds 1/10^46. Small
+operations took about 90 to 160 ns natively and 230 to 450 ns under
+Wasmtime, with no stable extra cost for the 128-bit word on those inputs.
+That supports 128 bits as the default; the layout is still the owner's to
+freeze. The WASM ABI is not designed yet: the module exports only a
+version and a self-test. The first operations the Elm bridge needs are
+version, encode and decode, add, subtract, multiply, divide and compare;
+128-bit values cross as two i64 values or a length-delimited buffer.

@@ -28,6 +28,7 @@ the compiler's source, so it can be read or applied on its own.
 | [`446c4e73`](https://github.com/pmarreck/elm-compiler/commit/446c4e73d97887f3f88c61c6357af4c3f008554c) | #2176 | An alias argument used as a record extension must be a record or a type variable; anything else is BAD RECORD EXTENSION |
 | [`121c4b28`](https://github.com/pmarreck/elm-compiler/commit/121c4b2891cf5f49620e13fa180ce2bfca400abf) | #2367 | The binary file decoder treats end of file as corruption instead of waiting forever for more bytes |
 | [`d00269d4`](https://github.com/pmarreck/elm-compiler/commit/d00269d442be3f7a778484d6a621588ce95a93df) | #2368 | A build that finds an earlier one was interrupted (a marker file present from the first compiled module until `d.dat` is written) recompiles every local module once |
+| [`c8d44fbf`](https://github.com/pmarreck/elm-compiler/commit/c8d44fbf6012247816a20f8a5500e6d40c8711d5) | not filed | `d.dat` is written before the build starts instead of in a background thread that races with the build's own write of it (a crash, or a `d.dat` without its compiled modules) |
 | [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | #2365 | The first definition of each recursive group is optimized and generated again, as in 0.19.3 |
 | [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | #2370 | Unifying two extensible records that each add a field gives each extension the other record's fields, as in 0.19.3 |
 

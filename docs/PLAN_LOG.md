@@ -21,3 +21,4 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 ## Retired 2026-11-28
 
 - [x] [Requirements from quiet_depths (context: docs/plan_context/quiet-depths-briefing.md)] Fix the hang when elm-stuff holds a truncated cache file (left by a crashed run): the file decoder now reports end of file as corruption; tests/cache/run damages every cache file and requires a rebuild or CORRUPT CACHE (done 2026-11-27 19:00 EST)
+- [x] [Requirements from quiet_depths (context: docs/plan_context/quiet-depths-briefing.md)] Report an extensible record alias instantiated with a non-record extension (`{ () | data : a }`) instead of crashing in toAnnotation (elm/compiler #2176): BAD RECORD EXTENSION at the argument, followed through other aliases; stricter than upstream only for an unused malformed alias (done 2026-11-27 19:12 EST)

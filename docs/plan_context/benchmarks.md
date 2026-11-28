@@ -202,3 +202,31 @@ are the same in every pair.
 - All fixes together are the sum of these.
 - 0.19.4 itself is faster than 0.19.3 on the alias chain (alias 16:
   about 1.2 s against 2.4 s), an upstream improvement.
+
+## Interrupted builds (2026-11-28)
+
+d00269d4 (elm/compiler #2368) against 0.19.4-beta (0b0d3f8d), each on its
+own package cache, without quiet_depths (see below). 5 samples, 1 and 12
+cores. Allocation ratios (candidate / base, medians), 1 core / 12 cores:
+
+| gen 200 | gen 1600 | alias 10 | alias 16 | reactor |
+|---|---|---|---|---|
+| 1.00032 / 1.00046 | 1.00003 / 1.00000 | 1.00010 / 1.00103 | 1.00004 / 0.99995 | 1.00026 / 1.00001 |
+
+No regression: the fix adds one file check, one small file write and one
+removal per build. Every wall-time ratio (0.92 to 1.06) is inside the
+overlapping sample ranges, peak memory is unchanged, and the growth ratios
+between sizes match to the third digit.
+
+## Benchmark rules after the out-of-memory kills (2026-11-27)
+
+The first queue of 0.19.4 comparisons ran the stock beta on quiet_depths,
+which hits elm/compiler #2370 and allocates without bound. With no memory
+cap, the host killed it five times (20:17 to 20:36), each time at about
+90 GiB, disturbing everything else on the machine. Since then:
+
+- every benchmarked compile runs with a GHC heap cap (`+RTS -M16g`, far
+  above any normal build's peak), so a runaway compiler fails its own run;
+- quiet_depths is left out of the corpus while its Elm work is in progress
+  (owner, 2026-11-28); the generated, alias-chain and reactor workloads
+  remain.
