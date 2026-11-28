@@ -43,7 +43,7 @@ the ones to read or apply.
 | [#1639](https://github.com/elm/compiler/issues/1639) | crash, `a [rank = 2]` | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeTuple` (same form) |
 | [#2001](https://github.com/elm/compiler/issues/2001) | crash | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeStructure` (same form) |
 | [#2013](https://github.com/elm/compiler/issues/2013) | crash | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeLambda` (same pattern) |
-| [#2014](https://github.com/elm/compiler/issues/2014) | crash (all three programs) | crash (all three) | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeLambda` (same form) |
+| [#2014](https://github.com/elm/compiler/issues/2014) | crash, all four crashing programs: three `h [rank = 2]`, one `h [rank = 3]` | crash (all four) | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeLambda` (same form), `LetAnnotationEscapeNested` (the `[rank = 3]` program) |
 | [#2077](https://github.com/elm/compiler/issues/2077) | crash | crash | 2 × TYPE MISMATCH (`30a57c81`) | 2 × TYPE MISMATCH | `LetAnnotationEscapeExtensible` (same form) |
 | [#2100](https://github.com/elm/compiler/issues/2100) | crash | crash | 3 × TYPE MISMATCH (`30a57c81`) | 3 × TYPE MISMATCH | `LetAnnotationEscapeWithMismatch` (same form) |
 | [#2185](https://github.com/elm/compiler/issues/2185) | crash | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapePhantom` (same form) |
