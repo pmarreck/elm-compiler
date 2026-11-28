@@ -8,11 +8,12 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 ## Requirements from quiet_depths (context: docs/plan_context/quiet-depths-briefing.md)
 
 - [ ] Benchmark every compiler fix against the previous build (wall time and allocations, 1 and 12 cores, real corpus plus generated size sweep) (owner requirement 2026-11-27; context: docs/plan_context/benchmarks.md)
-- [ ] Adopt performance-profile for ./bm and ./big_o with history outside the repo, before the Num work; cap every benchmarked compile's memory (an uncapped 0.19.4-beta run was OOM-killed five times at about 90 GiB on 2026-11-27) and leave quiet_depths out of the corpus while its Elm work is in progress (owner 2026-11-28 00:02)
+- [x] Adopt performance-profile for ./bm and ./big_o with history outside the repo, before the Num work; cap every benchmarked compile's memory and leave quiet_depths out of the corpus (owner 2026-11-28 00:02). Answer: ./big_o (allocation growth on generated modules) and ./bm (wall time, generated module and reactor packages, 1 and 12 cores) with a heap-capped adapter and a Nix check of its work oracle; first observations recorded, UNBASELINED (done 2026-11-28 01:05 EST; commit b72d69d8)
+- [ ] Owner: review and accept the first baselines on a quiet host (big_o run fa0a6c3b688df2c79442e823b8e57935-gen_allocation; bm runs 2026-11-28 01:03, one case INCONCLUSIVE from load on the pinned CPUs)
+- [ ] Run ./big_o and ./bm in CI with the mechatron-prime agent (history storage writable by the runner, quiet CPUs), then add them to ./test
 - [ ] Profile the superlinear growth of one large module (allocation x2.6 from 800 to 1600 generated functions), present in upstream too
 - [ ] Owner option: rebuild automatically when i.dat is corrupt instead of stopping with CORRUPT CACHE (upstream's current behavior, kept for now)
 - [ ] Investigate exponential compile time for aliases that reference the previous alias twice (upstream too: about 0.6 s at 14 levels, 22 s at 20, over 60 s at 40)
-- [x] Owner decision: should the fork's main follow 0.19.4-beta or stay on the 0.19.3 release? Answer: follow 0.19.4-beta (upstream's latest commit, 0b0d3f8d) and cite it everywhere; ride it for now (owner 2026-11-27 22:47; context: docs/plan_context/port-0.19.4.md; done 2026-11-27 22:47 EST)
 - [x] Keep the fork's compiled code apart from stock Elm's, which shares the 0.19.4 version: elm-stuff/<version>-<key>/ and artifacts-<key>.dat, key from the compiler source's store hash; tests/cache/separate fails on the previous build (owner choice 2026-11-27 22:52; done 2026-11-27 23:02 EST; commit 62402e24)
 - [ ] Optional: limit the record-extension recheck to declarations that apply an alias with arguments, to remove its 0.28% on package builds
 - [x] Rewrite README, FORK.md and docs/upstream-issues.md for the chosen base, citing the clean commits and Elm 0.19.3 and 0.19.4-beta. Answer: done for 0.19.4-beta, with every fix's standalone commit and per-version results (done 2026-11-27 23:15 EST; commits b6d571b0, c0797bc0)
@@ -31,7 +32,7 @@ Completed items move to `docs/PLAN_LOG.md`; background lives in `docs/plan_conte
 - [ ] Allow kernel JavaScript only in the fork's own Exact package, never in applications or other packages (owner direction 2026-11-27)
 - [ ] Phase B: Exact as a built-in numeric type with const-like budget arguments, context-typed literals and dedicated operators and comparisons (owner decisions 2026-11-27); overloading the standard operators is a later option
 - [ ] Measure Exact through the Elm bridge: WASM call overhead and bundle size against bare Float, natively measured costs from pdea as the reference
-- [ ] Consider fork fixes for the comparison, == 0, // and A2/F2 code-generation issues the briefing lists
+- [ ] Consider fork fixes for the comparison, == 0, // and A2/F2 code-generation issues the briefing lists; blocked: all but A2/F2 change observable output, so they must be opt-in and wait on the configuration decision below, and direct calls change every program's output, so they need the owner's OK (2026-11-28)
 
 ## Owner decisions
 
