@@ -223,8 +223,15 @@ shipped:
   The Float row includes the harness's own cost per call (a closure call
   and two typed-array reads), which every row pays. Firefox runs the
   JavaScript fast path about twice as slowly as V8, and 0.1 + 0.3 there
-  gains little over the module; that is a place to look in the
-  optimization pass. These time the bridge called from JavaScript;
+  gains little over the module. Timed in pieces, both halves are slower
+  in Firefox: the arithmetic on parts (`fast.mjs` alone, 47 to 60 ns
+  against 31 to 32 ns in Chromium) and the bridge's wrapping around it
+  (about 55 ns against 18 ns). Decoding operands into two reused objects
+  instead of new ones saved 5 to 19 ns in Firefox, 4 to 12 ns in node and
+  14 ns in one Chromium case, but cost 21 ns in the other (one run each),
+  so the bridge keeps allocating; the cause in Firefox is still open for
+  the optimization pass. These time
+  the bridge called from JavaScript;
   compiled Elm adds its own call overhead, to measure once phase A exists.
 - **Size.** About 97 KB for either profile at fe70508 (116 KB at
   c9b15b3, 116.5 KB at e4ce7e5 with the new exports; 42,441 bytes with
