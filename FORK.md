@@ -1,7 +1,11 @@
 # About this fork
 
 This repository is a fork of [elm/compiler](https://github.com/elm/compiler).
-Its `main` branch is upstream `main` plus the changes below.
+Its `main` branch is upstream's 0.19.4 development branch (tag
+`0.19.4-beta`, commit `0b0d3f8d`, upstream's latest commit) plus the
+changes below. Each compiler bug fix also exists as a standalone commit on
+`0b0d3f8d` that changes only the compiler; [docs/upstream-issues.md](docs/upstream-issues.md)
+lists them with the issues they fix.
 
 ## Differences from upstream
 
@@ -37,20 +41,45 @@ Its `main` branch is upstream `main` plus the changes below.
 - **An extensible record alias given a non-record extension is an error.**
   `type alias Extensible ext a = { ext | data : a }` applied as
   `Extensible () a` describes a record extending something that is not a
-  record. Upstream accepted it and crashed with "Used toAnnotation on a type
-  that is not well-formed" once a function's type contained it
-  (elm/compiler #2176). This fork reports BAD RECORD EXTENSION at the
+  record. Elm 0.19.3 crashed with "Used toAnnotation on a type that is not
+  well-formed" once a function's type contained it (elm/compiler #2176);
+  0.19.4-beta compiles that program but crashes reporting any type error
+  that involves the alias. This fork reports BAD RECORD EXTENSION at the
   argument and suggests `{}`. The check follows extensions through other
   aliases. Like other errors, it is reported where the alias is written even
   if nothing uses it; that is the one case where this fork rejects a program
-  upstream compiles, and upstream fails on any use of such an alias.
+  upstream compiles.
 - **A truncated file in elm-stuff no longer hangs the compiler.** A build
-  that is killed or crashes while writing its cache can leave `i.dat` or
-  `d.dat` cut short. Upstream's decoder then waited forever for bytes the
-  file did not have, on every later build. It now treats the file as
-  corrupt: the build rebuilds what it can or reports CORRUPT CACHE, as it
-  already did for other damage. `tests/cache/run` damages each cache file in
-  turn and checks this; it runs in `./test` and CI.
+  that is killed or crashes while writing its cache can leave a file such
+  as `d.dat` or `Foo.elmi` cut short (elm/compiler #2367). Upstream's
+  decoder then waited forever for bytes the file did not have, on every
+  later build. It now treats the file as corrupt: the build rebuilds what it
+  can or reports CORRUPT CACHE, as it already did for other damage.
+  `tests/cache/run` damages each cache file in turn, four ways, and checks
+  this; it runs in `./test` and CI.
+- **Recursive functions are generated again.** 0.19.4-beta leaves the first
+  definition of every recursive group out of the generated JavaScript, so
+  calling a recursive function fails with "ReferenceError: ... is not
+  defined" (elm/compiler #2365). This fork generates it, as 0.19.3 did. The
+  smoke test runs recursive and mutually recursive functions.
+- **Unifying two extensible records that each add a field terminates.**
+  0.19.4-beta gave each record's extension its own fields instead of the
+  other record's, so checking a program such as
+  `resolve : ({ t | f : Float } -> { t | f : Float }) -> Int` applied to
+  `hurtHull : { a | hull : Float } -> { a | hull : Float }` grew the
+  records until memory ran out. This fork builds them as 0.19.3 did.
+- **Compiled code is kept apart from stock Elm's.** The compiler reports
+  upstream's version (see Requirements), and stock Elm names its compiled
+  caches after the version alone, reusing whatever any compiler of that
+  version left there. So this fork names its own after its build as well:
+  `elm-stuff/0.19.4-<key>/` for a project and `artifacts-<key>.dat` for
+  each package in `~/.elm/0.19.4/packages/`, where the Nix build derives
+  the key from the store hash of the compiler's source (builds outside Nix
+  use `dev`). Switching between stock Elm and the fork therefore never
+  reuses the other's output. Each new build of the fork compiles a project
+  and its packages once; old `elm-stuff/0.19.4-*` directories and
+  `artifacts-*.dat` files can be deleted at any time. Downloaded package
+  sources and the registry stay shared. `tests/cache/separate` checks this.
 - **Compile regression tests.** `tests/compile/run` compiles each program in
   `tests/compile/cases` and compares the compiler's report with the
   `.expected` file beside it; a program without one must compile. It runs in
@@ -61,22 +90,22 @@ Its `main` branch is upstream `main` plus the changes below.
 
 ## Requirements
 
-### The compiler must keep reporting an Elm 0.19 version
+### The compiler reports upstream's version
 
 Published Elm packages declare the compiler versions they support, almost
-always `0.19.0 <= v < 0.20.0`, and the compiler checks its own version against
-that range before installing a package. A fork that reports 0.20, or a version
-under another name, cannot install any published package.
+always `0.19.0 <= v < 0.20.0`, and an application's `elm.json` must name
+exactly the compiler's version. Elm-review stops with ELM VERSION MISMATCH
+when they differ, and other tools read `elm --version`. So this fork reports
+exactly upstream's version, 0.19.4: a project that builds with 0.19.4-beta
+builds with the fork unchanged, and can switch back unchanged.
 
-Other tools depend on the exact version too. The package cache directory is
-named after it (`~/.elm/0.19.3/`), and elm-review stops with ELM VERSION
-MISMATCH when the compiler's version differs from the `elm-version` in a
-project's `elm.json`.
-
-Upstream already released 0.19.3, so reporting 0.19.3 for different code is
-ambiguous. **Open decision:** choose how this fork names its versions before
-any project or tool depends on it. Until then it reports upstream's 0.19.3.
+The fork's own label adds build metadata to upstream's version:
+`0.19.4-beta+rN-HHHHHH`, where `HHHHHH` is the commit's short hash. Under
+semantic-versioning precedence build metadata is ignored, so the label sorts
+with upstream's 0.19.4-beta. It names tags, releases and documentation, not
+what the compiler reports.
 
 The version lives in `elm.cabal`. The Nix build derives the package cache
-directory from it, and evaluation fails if `reactor/elm.json` or
-`nix/smoke/elm.json` names a different `elm-version`.
+directory from it, and evaluation fails if `reactor/elm.json`,
+`nix/smoke/elm.json` or `tests/compile/elm.json` names a different
+`elm-version`.

@@ -30,7 +30,13 @@ Both are proposals. Nothing in them has been implemented or measured.
   -MIN(64) or +MIN(64), where MIN(64) is mantissa 1 at the smallest exponent
   representable in 64 bits (the owner estimates -63).
 - **The arithmetic runs in WASM compiled from the Rust core.** Kernel
-  JavaScript is only the bridge.
+  JavaScript is only the bridge. The math operations are defined in Rust
+  and called through WASM from the new Elm interface.
+- **Fast paths for common budgets.** Optimize 16, 32, 64 and 128 bits; the
+  unlimited budget uses a bignum implementation for the mantissas (the
+  spec's small-integer optimization, section 8.3).
+- **Exact carries a numerator and a denominator** (and the binary
+  exponent), as in the spec's `(n / d) * 2^e`.
 
 ## Amendments the spec needs
 

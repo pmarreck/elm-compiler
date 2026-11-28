@@ -7,21 +7,36 @@ This is a fork of [elm/compiler](https://github.com/elm/compiler). See
 
 ## Upstream bugs fixed here
 
-These open elm/compiler issues crash Elm 0.19.2 and elm/compiler `main`
-(`1c278bf5`). With this fork, each issue's program gets an ordinary compile
-error instead. [docs/upstream-issues.md](docs/upstream-issues.md) has the
-method, the results for every issue and its regression test.
+This fork is upstream's 0.19.4 development branch (tag `0.19.4-beta`,
+commit `0b0d3f8d`, its latest commit) plus the fixes below. Each fix is
+also a standalone commit whose parent is `0b0d3f8d` and which changes only
+the compiler's source, so it can be read or applied without anything else
+from this fork. [docs/upstream-issues.md](docs/upstream-issues.md) has the
+method, the result for every issue on each version and its regression test.
 
-| Issues | Fixed by | What went wrong |
+| Issues | Fix (on `0.19.4-beta`) | What went wrong |
 |---|---|---|
-| [#1639](https://github.com/elm/compiler/issues/1639), [#2013](https://github.com/elm/compiler/issues/2013), [#2014](https://github.com/elm/compiler/issues/2014), [#2301](https://github.com/elm/compiler/issues/2301) | [`7c40401b`](https://github.com/pmarreck/elm-compiler/commit/7c40401b5101de0c7615771e7b1e05cb93a7dafb) | A `let` annotation names a type variable that the enclosing definition fixes |
-| [#2066](https://github.com/elm/compiler/issues/2066), [#2146](https://github.com/elm/compiler/issues/2146), [#2153](https://github.com/elm/compiler/issues/2153) | [`f6a27629`](https://github.com/pmarreck/elm-compiler/commit/f6a27629cfd67438a88e81c214a96fbf4e74625c) | An ordinary type error turned into a solver crash that hid it |
-| [#2001](https://github.com/elm/compiler/issues/2001), [#2077](https://github.com/elm/compiler/issues/2077), [#2100](https://github.com/elm/compiler/issues/2100), [#2185](https://github.com/elm/compiler/issues/2185) | [`0a673411`](https://github.com/pmarreck/elm-compiler/commit/0a673411fa1728652e0e38916c4ebc13841629a8) | The same annotation problem, reached through the structure of an outer variable |
-| [#2176](https://github.com/elm/compiler/issues/2176) | [`073493de`](https://github.com/pmarreck/elm-compiler/commit/073493de8e6d1e617f0c0467a7552bf974e21dda) | An extensible record alias given a non-record extension |
+| [#1639](https://github.com/elm/compiler/issues/1639), [#2001](https://github.com/elm/compiler/issues/2001), [#2013](https://github.com/elm/compiler/issues/2013), [#2014](https://github.com/elm/compiler/issues/2014), [#2077](https://github.com/elm/compiler/issues/2077), [#2100](https://github.com/elm/compiler/issues/2100), [#2185](https://github.com/elm/compiler/issues/2185), [#2301](https://github.com/elm/compiler/issues/2301) | [`30a57c81`](https://github.com/pmarreck/elm-compiler/commit/30a57c813a5c44e085aa44ff39ca983a7e982245) | A `let` annotation names a type variable that the enclosing definition fixes; the solver crashed with `[rank = N]` |
+| [#2066](https://github.com/elm/compiler/issues/2066), [#2146](https://github.com/elm/compiler/issues/2146), [#2153](https://github.com/elm/compiler/issues/2153) | [`92dc766f`](https://github.com/pmarreck/elm-compiler/commit/92dc766fd8c29699be7c403463f20f2dad732201) | An ordinary type error turned into a `? [rank = 1]` solver crash that hid it |
+| [#2176](https://github.com/elm/compiler/issues/2176) | [`446c4e73`](https://github.com/pmarreck/elm-compiler/commit/446c4e73d97887f3f88c61c6357af4c3f008554c) | An extensible record alias given a non-record extension: 0.19.3 crashes on the issue's program, and 0.19.4-beta crashes reporting a type error that involves the alias; now reported as BAD RECORD EXTENSION |
+| [#2367](https://github.com/elm/compiler/issues/2367) | [`121c4b28`](https://github.com/pmarreck/elm-compiler/commit/121c4b2891cf5f49620e13fa180ce2bfca400abf) | A truncated file in `elm-stuff/`, left by a killed build, hangs every later build |
+| [#2365](https://github.com/elm/compiler/issues/2365) | [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | New in 0.19.4-beta: recursive functions are missing from the generated JavaScript |
+| none filed yet | [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | New in 0.19.4-beta: unifying two extensible records that each add a field exhausts memory |
 
-The fork also stops the compiler hanging forever on a truncated file in
-`elm-stuff/`, which a killed or crashed build can leave behind
-([`0bfe85a2`](https://github.com/pmarreck/elm-compiler/commit/0bfe85a2078fa385cde6f55ac3062d0a962aece5)).
+The first four rows crash or hang on both Elm 0.19.3 and 0.19.4-beta. The
+last two are regressions in 0.19.4-beta that 0.19.3 does not have. With the
+fixes, a crash becomes an ordinary compile error, a hang becomes a rebuild
+or a CORRUPT CACHE report, and the regressions behave as in 0.19.3.
+
+To try it with [Nix](https://nixos.org/):
+
+    nix run github:pmarreck/elm-compiler -- make src/Main.elm
+
+The compiler reports version 0.19.4, as the beta does, so a project's
+`elm.json` needs `"elm-version": "0.19.4"` and nothing else changes. Its
+compiled code goes in `elm-stuff/0.19.4-<key>/` rather than
+`elm-stuff/0.19.4/`, so it never reuses what stock Elm compiled; see
+[FORK.md](FORK.md).
 
 A delightful language for reliable webapps.
 

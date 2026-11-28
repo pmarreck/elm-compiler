@@ -1,65 +1,73 @@
 # Upstream issues fixed in this fork
 
-Each row is an open elm/compiler issue whose own program was compiled with
-Elm 0.19.2 (the release in nixpkgs), with elm/compiler `main` at `1c278bf5`
-(the fork point, which was also upstream's latest commit on 2026-11-27),
-and with the build of every commit in this fork. "Fixed by" is the first
-commit whose build reports the error instead of crashing; every later
-commit does too. A module header was added to snippets that had none, and
-nothing else was changed.
+Each issue's own program was compiled with three kinds of build:
 
-The upstream builds include one patch, `779ac7e7`, which only lets the
-compiler build against ansi-terminal 1.1 (the patch nixpkgs applies to its
-Elm); it does not touch type checking.
+- Elm 0.19.3, the latest release (tag `0.19.3`, commit `1c278bf5`);
+- Elm 0.19.4-beta, upstream's latest commit (tag `0.19.4-beta`, commit
+  `0b0d3f8d` on the `0.19.4` branch);
+- each fix commit on its own, that is `0.19.4-beta` plus that one commit,
+  and this fork's `main`.
 
-| Issue | Elm 0.19.2 and `main` (`1c278bf5`) | This fork | Fixed by | Regression test |
-|---|---|---|---|---|
-| [#1639](https://github.com/elm/compiler/issues/1639) | crash, `a [rank = 2]` | TYPE MISMATCH | [`7c40401b`](https://github.com/pmarreck/elm-compiler/commit/7c40401b5101de0c7615771e7b1e05cb93a7dafb) | `LetAnnotationEscapeTuple` (same form) |
-| [#2013](https://github.com/elm/compiler/issues/2013) | crash, `h [rank = 1]` | TYPE MISMATCH | [`7c40401b`](https://github.com/pmarreck/elm-compiler/commit/7c40401b5101de0c7615771e7b1e05cb93a7dafb) | `LetAnnotationEscapeLambda` (same pattern) |
-| [#2014](https://github.com/elm/compiler/issues/2014) | crash, `h [rank = 2]` (all three programs) | TYPE MISMATCH | [`7c40401b`](https://github.com/pmarreck/elm-compiler/commit/7c40401b5101de0c7615771e7b1e05cb93a7dafb) | `LetAnnotationEscapeLambda` (same form) |
-| [#2301](https://github.com/elm/compiler/issues/2301) | crash, `a [rank = 2]` | TYPE MISMATCH | [`7c40401b`](https://github.com/pmarreck/elm-compiler/commit/7c40401b5101de0c7615771e7b1e05cb93a7dafb) | `LetAnnotationEscapeArgument` (same form) |
-| [#2066](https://github.com/elm/compiler/issues/2066) | crash, `? [rank = 1]` | TYPE MISMATCH | [`f6a27629`](https://github.com/pmarreck/elm-compiler/commit/f6a27629cfd67438a88e81c214a96fbf4e74625c) | `CascadeNumberFloat` (same form) |
-| [#2146](https://github.com/elm/compiler/issues/2146) | crash, `? [rank = 1]` | 3 × TYPE MISMATCH | [`f6a27629`](https://github.com/pmarreck/elm-compiler/commit/f6a27629cfd67438a88e81c214a96fbf4e74625c) | `CascadeRecursive` (same pattern) |
-| [#2153](https://github.com/elm/compiler/issues/2153) | crash, `? [rank = 1]` | TYPE MISMATCH | [`f6a27629`](https://github.com/pmarreck/elm-compiler/commit/f6a27629cfd67438a88e81c214a96fbf4e74625c) | `CascadeRecursive` (same form) |
-| [#2001](https://github.com/elm/compiler/issues/2001) | crash, `a [rank = 2]` | TYPE MISMATCH | [`0a673411`](https://github.com/pmarreck/elm-compiler/commit/0a673411fa1728652e0e38916c4ebc13841629a8) | `LetAnnotationEscapeStructure` (same form) |
-| [#2077](https://github.com/elm/compiler/issues/2077) | crash, `a [rank = 2]` | 2 × TYPE MISMATCH | [`0a673411`](https://github.com/pmarreck/elm-compiler/commit/0a673411fa1728652e0e38916c4ebc13841629a8) | `LetAnnotationEscapeExtensible` (same form) |
-| [#2100](https://github.com/elm/compiler/issues/2100) | crash, `attributes [rank = 2]` | 3 × TYPE MISMATCH | [`0a673411`](https://github.com/pmarreck/elm-compiler/commit/0a673411fa1728652e0e38916c4ebc13841629a8) | `LetAnnotationEscapeWithMismatch` (same form) |
-| [#2185](https://github.com/elm/compiler/issues/2185) | crash, `a [rank = 2]` | TYPE MISMATCH | [`0a673411`](https://github.com/pmarreck/elm-compiler/commit/0a673411fa1728652e0e38916c4ebc13841629a8) | `LetAnnotationEscapePhantom` (same form) |
-| [#2176](https://github.com/elm/compiler/issues/2176) | crash, "Used toAnnotation on a type that is not well-formed" | BAD RECORD EXTENSION | [`073493de`](https://github.com/pmarreck/elm-compiler/commit/073493de8e6d1e617f0c0467a7552bf974e21dda) | `RecordExtensionUnit` (same form) |
+Every build got its own package cache with no compiled packages in it, and
+every compile a fresh copy of the project, so no build could reuse another's
+output. A module header was added to snippets that had none, the
+`elm-version` was set to the build's version, and nothing else was changed.
+The builds of the upstream commits include one patch, `779ac7e7`, which only
+lets the compiler build against ansi-terminal 1.1 (the patch nixpkgs applies
+to its Elm); it does not touch type checking or code generation.
 
-"Same form" means the regression test in `tests/compile/cases` is the
-issue's program reduced and renamed; "same pattern" means it exercises the
-same mechanism with different surrounding code.
+## The fix commits
+
+Each is a single commit whose parent is `0b0d3f8d` and which changes only
+the compiler's source, so it can be read or applied on its own.
+
+| Commit | Fixes | Change |
+|---|---|---|
+| [`30a57c81`](https://github.com/pmarreck/elm-compiler/commit/30a57c813a5c44e085aa44ff39ca983a7e982245) | #1639, #2001, #2013, #2014, #2077, #2100, #2185, #2301 (and #2066, #2146, #2153) | An annotation's rigid type variable escaping to an enclosing definition is reported as a TYPE MISMATCH, by the unifier or after generalization, instead of crashing the solver |
+| [`92dc766f`](https://github.com/pmarreck/elm-compiler/commit/92dc766fd8c29699be7c403463f20f2dad732201) | #2066, #2146, #2153 | The annotation check after solving skips variables already marked as type errors, so the recorded error is reported |
+| [`446c4e73`](https://github.com/pmarreck/elm-compiler/commit/446c4e73d97887f3f88c61c6357af4c3f008554c) | #2176 | An alias argument used as a record extension must be a record or a type variable; anything else is BAD RECORD EXTENSION |
+| [`121c4b28`](https://github.com/pmarreck/elm-compiler/commit/121c4b2891cf5f49620e13fa180ce2bfca400abf) | #2367 | The binary file decoder treats end of file as corruption instead of waiting forever for more bytes |
+| [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | #2365 | The first definition of each recursive group is optimized and generated again, as in 0.19.3 |
+| [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | not yet filed | Unifying two extensible records that each add a field gives each extension the other record's fields, as in 0.19.3 |
+
+`30a57c81` also fixes #2066, #2146 and #2153 by itself; `92dc766f` is the
+smaller, direct fix for them. The earlier fixes for 0.19.3 (`7c40401b`,
+`f6a27629`, `0a673411`, `073493de`, `0bfe85a2`) remain in this fork's
+history, but they also carry this fork's own files, so the commits above are
+the ones to read or apply.
+
+## Results
+
+| Issue | Elm 0.19.3 | Elm 0.19.4-beta | Fix commit alone | This fork | Regression test |
+|---|---|---|---|---|---|
+| [#1639](https://github.com/elm/compiler/issues/1639) | crash, `a [rank = 2]` | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeTuple` (same form) |
+| [#2001](https://github.com/elm/compiler/issues/2001) | crash | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeStructure` (same form) |
+| [#2013](https://github.com/elm/compiler/issues/2013) | crash | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeLambda` (same pattern) |
+| [#2014](https://github.com/elm/compiler/issues/2014) | crash (all three programs) | crash (all three) | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeLambda` (same form) |
+| [#2077](https://github.com/elm/compiler/issues/2077) | crash | crash | 2 × TYPE MISMATCH (`30a57c81`) | 2 × TYPE MISMATCH | `LetAnnotationEscapeExtensible` (same form) |
+| [#2100](https://github.com/elm/compiler/issues/2100) | crash | crash | 3 × TYPE MISMATCH (`30a57c81`) | 3 × TYPE MISMATCH | `LetAnnotationEscapeWithMismatch` (same form) |
+| [#2185](https://github.com/elm/compiler/issues/2185) | crash | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapePhantom` (same form) |
+| [#2301](https://github.com/elm/compiler/issues/2301) | crash | crash | TYPE MISMATCH (`30a57c81`) | TYPE MISMATCH | `LetAnnotationEscapeArgument` (same form) |
+| [#2066](https://github.com/elm/compiler/issues/2066) | crash, `? [rank = 1]` | crash | TYPE MISMATCH (`92dc766f`) | TYPE MISMATCH | `CascadeNumberFloat` (same form) |
+| [#2146](https://github.com/elm/compiler/issues/2146) | crash | crash | 3 × TYPE MISMATCH (`92dc766f`) | 3 × TYPE MISMATCH | `CascadeRecursive` (same pattern) |
+| [#2153](https://github.com/elm/compiler/issues/2153) | crash | crash | TYPE MISMATCH (`92dc766f`) | TYPE MISMATCH | `CascadeRecursive` (same form) |
+| [#2176](https://github.com/elm/compiler/issues/2176) | crash, "Used toAnnotation on a type that is not well-formed" | compiles; a type error involving the alias crashes, "ran into invalid record extension (Unit)" | BAD RECORD EXTENSION (`446c4e73`) | BAD RECORD EXTENSION | `RecordExtensionUnit` (same form) |
+| [#2367](https://github.com/elm/compiler/issues/2367) | truncated `.elmi` or `.elmo`: hangs | hangs | `.elmi`: rebuilds; `.elmo`: CORRUPT CACHE (`121c4b28`) | same | `tests/cache/run` (every cache file, four kinds of damage) |
+| [#2365](https://github.com/elm/compiler/issues/2365) | prints 55 | `ReferenceError: $author$project$Main$count is not defined` | prints 55 (`f4ccbc8a`) | prints 55 | the Nix smoke test's recursive functions |
+| not filed | compiles in 0.8 s | heap exhausted (2 GB cap) after 22 s | compiles in 0.8 s (`75340ed8`) | compiles | `ExtensibleRecordsDisjoint`, `ExtensibleRecordsDisjointMissing` |
+
+Crashes print "You ran into a compiler bug" with the solver's
+`name [rank = N]` signature (for #2176, the message shown). The regression
+tests are in `tests/compile/cases` unless named otherwise. "Same form" means
+the test is the issue's program reduced and renamed; "same pattern" means it
+exercises the same mechanism with different surrounding code.
 
 Two issues on the list this fork was asked to fix are not in the table:
 
-- [#2206](https://github.com/elm/compiler/issues/2206) crashes on 0.19.2
-  ("index out of bounds" in the solver's rank pools) but not on `main` at
-  `1c278bf5`, which already reports the TYPE MISMATCH. Nothing in this fork
-  fixes it; `RecordUpdateRankPools` keeps it from regressing.
+- [#2206](https://github.com/elm/compiler/issues/2206) crashed Elm 0.19.2
+  ("index out of bounds" in the solver's rank pools), but 0.19.3 and
+  0.19.4-beta already report the TYPE MISMATCH. Nothing in this fork fixes
+  it; `RecordUpdateRankPools` keeps it from regressing.
 - [#1789](https://github.com/elm/compiler/issues/1789) needs elm-ui and a
   file attached to the issue, so it was not reproduced. Its report shows
-  `? [rank = 1]`, the signature `f6a27629` fixes, but that is unverified.
-
-## The fixes
-
-- `7c40401b`: an annotation inside a `let` names a type variable that the
-  enclosing definition fixes. The unifier now reports the rigid variable
-  escaping its scope instead of letting the solver crash later.
-  (This commit's message also names #2206; that was wrong, see above.)
-- `f6a27629`: after an ordinary type error, the check that an annotation's
-  variables were generalized crashed on a variable already marked as an
-  error, hiding the real error.
-- `0a673411`: the same escape as `7c40401b`, but through the structure of
-  an outer variable, which only generalization reveals; it is reported
-  against the definition.
-- `073493de`: an extensible record alias given a non-record extension is
-  reported where it is written.
-
-## Trying it
-
-    nix run github:pmarreck/elm-compiler -- make src/Main.elm
-
-The fork reports Elm 0.19.3 (upstream `main`'s version), so a project's
-`elm.json` needs `"elm-version": "0.19.3"`. Its packages are fetched as
-usual, into `~/.elm/0.19.3/`.
+  `? [rank = 1]`, the signature `92dc766f` fixes, but that is unverified.
