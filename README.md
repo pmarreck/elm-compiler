@@ -19,14 +19,16 @@ method, the result for every issue on each version and its regression test.
 | [#1639](https://github.com/elm/compiler/issues/1639), [#2001](https://github.com/elm/compiler/issues/2001), [#2013](https://github.com/elm/compiler/issues/2013), [#2014](https://github.com/elm/compiler/issues/2014), [#2077](https://github.com/elm/compiler/issues/2077), [#2100](https://github.com/elm/compiler/issues/2100), [#2185](https://github.com/elm/compiler/issues/2185), [#2301](https://github.com/elm/compiler/issues/2301) | [`30a57c81`](https://github.com/pmarreck/elm-compiler/commit/30a57c813a5c44e085aa44ff39ca983a7e982245) | A `let` annotation names a type variable that the enclosing definition fixes; the solver crashed with `[rank = N]` |
 | [#2066](https://github.com/elm/compiler/issues/2066), [#2146](https://github.com/elm/compiler/issues/2146), [#2153](https://github.com/elm/compiler/issues/2153) | [`92dc766f`](https://github.com/pmarreck/elm-compiler/commit/92dc766fd8c29699be7c403463f20f2dad732201) | An ordinary type error turned into a `? [rank = 1]` solver crash that hid it |
 | [#2176](https://github.com/elm/compiler/issues/2176) | [`446c4e73`](https://github.com/pmarreck/elm-compiler/commit/446c4e73d97887f3f88c61c6357af4c3f008554c) | An extensible record alias given a non-record extension: 0.19.3 crashes on the issue's program, and 0.19.4-beta crashes reporting a type error that involves the alias; now reported as BAD RECORD EXTENSION |
+| [#2368](https://github.com/elm/compiler/issues/2368) | [`d00269d4`](https://github.com/pmarreck/elm-compiler/commit/d00269d442be3f7a778484d6a621588ce95a93df) | A build killed after writing a changed module's interface, but before its record of what it compiled, makes the next build miss type errors in the modules that import it |
 | [#2367](https://github.com/elm/compiler/issues/2367) | [`121c4b28`](https://github.com/pmarreck/elm-compiler/commit/121c4b2891cf5f49620e13fa180ce2bfca400abf) | A truncated file in `elm-stuff/`, left by a killed build, hangs every later build |
 | [#2365](https://github.com/elm/compiler/issues/2365) | [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | New in 0.19.4-beta: recursive functions are missing from the generated JavaScript |
 | [#2370](https://github.com/elm/compiler/issues/2370) | [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | New in 0.19.4-beta: unifying two extensible records that each add a field exhausts memory |
 
-The first four rows crash or hang on both Elm 0.19.3 and 0.19.4-beta. The
-last two are regressions in 0.19.4-beta that 0.19.3 does not have. With the
-fixes, a crash becomes an ordinary compile error, a hang becomes a rebuild
-or a CORRUPT CACHE report, and the regressions behave as in 0.19.3.
+The first five rows fail on both Elm 0.19.3 and 0.19.4-beta: they crash,
+hang or miss a type error. The last two are regressions in 0.19.4-beta that
+0.19.3 does not have. With the fixes, a crash becomes an ordinary compile
+error, a hang becomes a rebuild or a CORRUPT CACHE report, the type error is
+reported, and the regressions behave as in 0.19.3.
 
 To try it with [Nix](https://nixos.org/):
 

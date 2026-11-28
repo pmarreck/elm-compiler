@@ -19,6 +19,7 @@ branch is merged into the local `main`.
 | 30a57c81 | #1639, #2001, #2013, #2014, #2077, #2100, #2185, #2301 | unifier escape check plus the post-generalization report; also fixes the three above on its own |
 | 446c4e73 | #2176 | BAD RECORD EXTENSION; on 0.19.4-beta the issue's own program compiles, but a type error involving the alias crashes the report |
 | f4ccbc8a | #2365 | 0.19.4 regression: every recursive function missing from the generated JavaScript |
+| d00269d4 | #2368 | a build interrupted between writing a changed module's interface and d.dat makes the next one miss type errors; a marker file makes the next build recompile every local module once (2026-11-28) |
 | 75340ed8 | #2370 (filed 2026-11-27) | 0.19.4 regression: unifying two extensible records that each add a field runs until memory runs out; found compiling quiet_depths |
 
 The 0.19.3-based fix commits (7c40401b, f6a27629, 0a673411, 073493de,

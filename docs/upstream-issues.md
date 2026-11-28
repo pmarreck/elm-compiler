@@ -27,6 +27,7 @@ the compiler's source, so it can be read or applied on its own.
 | [`92dc766f`](https://github.com/pmarreck/elm-compiler/commit/92dc766fd8c29699be7c403463f20f2dad732201) | #2066, #2146, #2153 | The annotation check after solving skips variables already marked as type errors, so the recorded error is reported |
 | [`446c4e73`](https://github.com/pmarreck/elm-compiler/commit/446c4e73d97887f3f88c61c6357af4c3f008554c) | #2176 | An alias argument used as a record extension must be a record or a type variable; anything else is BAD RECORD EXTENSION |
 | [`121c4b28`](https://github.com/pmarreck/elm-compiler/commit/121c4b2891cf5f49620e13fa180ce2bfca400abf) | #2367 | The binary file decoder treats end of file as corruption instead of waiting forever for more bytes |
+| [`d00269d4`](https://github.com/pmarreck/elm-compiler/commit/d00269d442be3f7a778484d6a621588ce95a93df) | #2368 | A build that finds an earlier one was interrupted (a marker file present from the first compiled module until `d.dat` is written) recompiles every local module once |
 | [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | #2365 | The first definition of each recursive group is optimized and generated again, as in 0.19.3 |
 | [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | #2370 | Unifying two extensible records that each add a field gives each extension the other record's fields, as in 0.19.3 |
 
@@ -53,6 +54,7 @@ the ones to read or apply.
 | [#2153](https://github.com/elm/compiler/issues/2153) | crash | crash | TYPE MISMATCH (`92dc766f`) | TYPE MISMATCH | `CascadeRecursive` (same form) |
 | [#2176](https://github.com/elm/compiler/issues/2176) | crash, "Used toAnnotation on a type that is not well-formed" | compiles; a type error involving the alias crashes, "ran into invalid record extension (Unit)" | BAD RECORD EXTENSION (`446c4e73`) | BAD RECORD EXTENSION | `RecordExtensionUnit` (same form) |
 | [#2367](https://github.com/elm/compiler/issues/2367) | truncated `.elmi` or `.elmo`: hangs | hangs | `.elmi`: rebuilds; `.elmo`: CORRUPT CACHE (`121c4b28`) | same | `tests/cache/run` (every cache file, four kinds of damage) |
+| [#2368](https://github.com/elm/compiler/issues/2368) | after an interrupted build, the next build succeeds and misses the type error | same | TYPE MISMATCH reported (`d00269d4`) | same | `tests/cache/interrupted` |
 | [#2365](https://github.com/elm/compiler/issues/2365) | prints 55 | `ReferenceError: $author$project$Main$count is not defined` | prints 55 (`f4ccbc8a`) | prints 55 | the Nix smoke test's recursive functions |
 | [#2370](https://github.com/elm/compiler/issues/2370) | compiles in 0.8 s | heap exhausted (2 GB cap) after 22 s | compiles in 0.8 s (`75340ed8`) | compiles | `ExtensibleRecordsDisjoint`, `ExtensibleRecordsDisjointMissing` |
 
@@ -61,6 +63,15 @@ Crashes print "You ran into a compiler bug" with the solver's
 tests are in `tests/compile/cases` unless named otherwise. "Same form" means
 the test is the issue's program reduced and renamed; "same pattern" means it
 exercises the same mechanism with different surrounding code.
+
+#2368's report reproduces the problem by compiling the changed module on its
+own and then copying the old `d.dat` back. A killed build cannot do that, and
+this fix, which notices the interruption itself, does not cover a `d.dat`
+restored by hand. `tests/cache/interrupted` interrupts a real build instead:
+a named pipe stands where a module's `.elmo` goes, so the build stops right
+after the changed module's new interface is written and before `d.dat`. It
+fails the same way on 0.19.3 and 0.19.4-beta (five runs out of five on the
+beta) and passes with `d00269d4` (three out of three).
 
 Two issues on the list this fork was asked to fix are not in the table:
 

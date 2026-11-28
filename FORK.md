@@ -46,8 +46,11 @@ lists them with the issues they fix.
   0.19.4-beta compiles that program but crashes reporting any type error
   that involves the alias. This fork reports BAD RECORD EXTENSION at the
   argument and suggests `{}`. The check follows extensions through other
-  aliases. Like other errors, it is reported where the alias is written even
-  if nothing uses it; that is the one case where this fork rejects a program
+  aliases. Like other errors, it is reported where the alias is written. This
+  deliberately rejects programs upstream compiles: 0.19.4-beta compiles one
+  that uses such an alias as long as no type error involves it, and both
+  0.19.3 and 0.19.4-beta compile one that never uses it. The type is
+  malformed either way. It is the one case where this fork rejects a program
   upstream compiles.
 - **A truncated file in elm-stuff no longer hangs the compiler.** A build
   that is killed or crashes while writing its cache can leave a file such
@@ -57,6 +60,17 @@ lists them with the issues they fix.
   can or reports CORRUPT CACHE, as it already did for other damage.
   `tests/cache/run` damages each cache file in turn, four ways, and checks
   this; it runs in `./test` and CI.
+- **A build after an interrupted one still reports type errors.** A build
+  writes each module's `.elmi` as it compiles it and `d.dat`, the record of
+  what it compiled, only at the end. If it is killed in between, the next
+  build recompiles a changed module, finds its interface equal to the
+  `.elmi` the killed build already wrote, treats it as unchanged, and keeps
+  the modules that import it as compiled before, so their type errors are
+  missed (elm/compiler #2368). Now `elm-stuff/<version>/building` exists from
+  the first module compiled until `d.dat` is written, and a build that finds
+  it recompiles every local module once. `tests/cache/interrupted`
+  interrupts a build at exactly that point, using a named pipe where a
+  module's output goes, and checks this.
 - **Recursive functions are generated again.** 0.19.4-beta leaves the first
   definition of every recursive group out of the generated JavaScript, so
   calling a recursive function fails with "ReferenceError: ... is not

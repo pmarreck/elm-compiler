@@ -17,3 +17,7 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 - [x] [Owner decisions] Decide the fork's version scheme within Elm 0.19. Answer: `X.Y.Z0-bugfixes+rN-HHHHHH` for a bugfixes-only branch and `X.Y.Z0-numeric+rN-HHHHHH` for a numeric branch rebased onto it; from 0.19.3 that is 0.19.30 (context: docs/plan_context/versioning.md; done 2026-11-27 18:50 EST)
 - [x] [Owner decisions] Decide Num's exponent base. Answer: measure binary, decimal and base-256 exponents, in kernel JavaScript and WASM, reporting precision as well as speed (done 2026-11-27 18:50 EST)
 - [x] [Owner decisions] Dedicated Num operators or overloaded standard operators? Answer: dedicated Num operators first (done 2026-11-27 18:50 EST)
+
+## Retired 2026-11-28
+
+- [x] [Requirements from quiet_depths (context: docs/plan_context/quiet-depths-briefing.md)] Fix the hang when elm-stuff holds a truncated cache file (left by a crashed run): the file decoder now reports end of file as corruption; tests/cache/run damages every cache file and requires a rebuild or CORRUPT CACHE (done 2026-11-27 19:00 EST)
