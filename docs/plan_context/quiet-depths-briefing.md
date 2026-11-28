@@ -62,6 +62,30 @@ package. An opaque `Num` holding a signed mantissa and a signed exponent:
 Open decision: a binary exponent (cheap normalization, exact conversion from
 doubles) or a decimal one (exact decimal literals such as 0.1).
 
+### Finite and rational by construction (owner, 2026-11-27 19:15)
+
+Prompted by a NaN bug in quiet_depths (a guard `amount <= 0` that NaN passes
+left the hull NaN with no error anywhere), the owner asked for a numeric type
+that must be rational and finite. For `Num`:
+
+- No NaN or infinity values exist; a mantissa-and-exponent pair has no
+  encoding for them, so every `Num` is a finite rational.
+- Every operation that could leave the finite rationals says so in its type:
+  division by zero, square roots of negatives, logarithms of non-positives,
+  `acos` outside [-1, 1], and overflow past the exponent's range (including
+  `exp` of large values) return `Maybe`/`Result`, or take a refined argument
+  (`NonZero`, `NonNegative`) so the check happens once, where the value is
+  made, rather than at every use.
+- `fromFloat` is the boundary and returns `Maybe Num` (NaN and infinities
+  rejected); decoders and interop meet the type there.
+- `+`, `-`, `*` and comparisons stay total, apart from overflow if the
+  exponent is bounded. Open: whether overflow returns `Maybe`, saturates or
+  grows the exponent; the exponent-base measurements can inform it.
+
+A stock-Elm opaque `Finite` wrapping `Float` gives the same guarantee only if
+every `+` and `*` returns `Maybe`, because `Float` overflows; the fork's
+dedicated operators remove that ceremony.
+
 ### Kernel JavaScript stays narrow
 
 Elm's no-runtime-errors guarantee rests partly on banning hand-written

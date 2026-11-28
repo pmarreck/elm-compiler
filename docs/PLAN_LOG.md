@@ -9,3 +9,5 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 - [x] [Nix build and CI] Run ./test green and prove the smoke and generated checks can fail (done 2026-11-27 17:41 EST)
 - [x] [Nix build and CI] Evaluate every system with nix flake check --all-systems --no-build; only x86_64-linux is built (done 2026-11-27 17:42 EST)
 - [x] [Nix build and CI] Time a cold build against the 30-minute Mechatron budget: about 2 minutes with dependencies from the binary cache (done 2026-11-27 17:42 EST)
+- [x] [Nix build and CI] Commit the Nix build, then the CI swap and docs; push main; provision and confirm Mechatron CI: PASS on all targets (done 2026-11-27 17:44 EST; commit 191f6816)
+- [x] [Requirements from quiet_depths (context: docs/plan_context/quiet-depths-briefing.md)] Acknowledge the briefing to quiet_depths with a plan and questions (done 2026-11-27 17:43 EST)
