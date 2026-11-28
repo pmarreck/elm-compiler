@@ -105,3 +105,21 @@ freeze. The WASM ABI is not designed yet: the module exports only a
 version and a self-test. The first operations the Elm bridge needs are
 version, encode and decode, add, subtract, multiply, divide and compare;
 128-bit values cross as two i64 values or a length-delimited buffer.
+
+## Layout frozen (owner, 2026-11-28 01:15)
+
+"Freeze it." The frozen layout is exact128-e8 from the pdea experiment:
+1 sign bit, an 8-bit biased exponent (-128 through 127), two 7-bit length
+fields and a 105-bit payload that the odd numerator and denominator share.
+Their leading and trailing 1 bits are implied, so their bit lengths satisfy
+L_n + L_d <= 109: about 54 bits each when balanced, up to 107 on one side
+when the other is 1 or 3. Powers of two live in the exponent. MAX is
+(2^107 - 1) * 2^127 and MIN is 2^-128 / (2^107 - 1). Exact(64) stays
+unfrozen.
+
+With MAX and MIN fixed, the total policy applies: + - * saturate to ±MAX,
+a nonzero result below MIN in magnitude becomes ±MIN, and an in-range
+result that does not fit becomes the best rational approximation that
+fits. The pdea agent was asked to add total exports (status 4 marks an
+inexact result) next to the checked ones, which keep returning "does not
+fit", and to define the approximation's tie rule in the amended spec.
