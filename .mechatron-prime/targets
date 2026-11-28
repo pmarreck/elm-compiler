@@ -5,3 +5,4 @@ checks.x86_64-linux.smoke
 checks.x86_64-linux.generated
 checks.x86_64-linux.compile
 checks.x86_64-linux.cache
+checks.x86_64-linux.perf
