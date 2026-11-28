@@ -86,6 +86,16 @@ arithmetic (`node test.mjs pdea.wasm 8`). Neither is built or shipped.
   about 630 ns, and the prototype's `add` with its result object to about
   0.9 µs. Creating a memory view per call tripled that, so the kernel must
   cache its views and rebuild them only when memory grows.
+- **No verdict on cost yet.** These are first numbers from an unoptimized
+  prototype and an unoptimized module. Whether Exact is fast enough for a
+  given use, such as a per-frame simulation, waits until an optimization
+  pass has been done and measured (owner, 2026-11-28). Candidates, none
+  tried yet: a kernel fast path for values whose numerator and denominator
+  fit in a safe integer, which needs no WASM call at all (the spec's
+  small-integer optimization, section 8.3); a denser string form (20
+  16-bit characters instead of 40 bytes) to halve copying; and pdea fast
+  paths for operands that fit in 64 bits, since its own add of 1.25 and
+  0.5 takes 278 ns where its native timings are 90 to 160 ns.
 - **Size.** The module is 109 KB for either profile, so question 3 below
   (an asynchronous step before `init`) stays open: pdea says it is past
   what browsers compile synchronously on the main thread, which still
