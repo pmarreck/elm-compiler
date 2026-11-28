@@ -779,17 +779,25 @@ readLoop handle start len (Decoder cont) =
                   0# -> return $ Right a
                   _  -> return $ Left "fewer bytes"
 
+        -- The decoder needs more bytes. If a read returns none, the file is
+        -- shorter than its contents claim (for example, a write was cut
+        -- off), and resuming with the same bytes would stall forever.
         Stall pos end k ->
           if isTrue# (ltAddr# pos end)
           then
             do  let !leftover = minusAddr# end pos
                 copy pos start leftover
                 (I# new) <- IO.hGetBuf handle (Ptr (plusAddr# start leftover)) (I# (len -# leftover))
-                let !got = leftover +# new
-                loop got =<< k start (plusAddr# start got)
+                if isTrue# (new ==# 0#)
+                  then return $ Left "more bytes"
+                  else
+                    do  let !got = leftover +# new
+                        loop got =<< k start (plusAddr# start got)
           else
             do  (I# got) <- IO.hGetBuf handle (Ptr start) (I# len)
-                loop got =<< k start (plusAddr# start got)
+                if isTrue# (got ==# 0#)
+                  then return $ Left "more bytes"
+                  else loop got =<< k start (plusAddr# start got)
 
         Expecting msg ->
           return $ Left msg
