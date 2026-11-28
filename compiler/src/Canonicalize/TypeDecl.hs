@@ -28,6 +28,7 @@ import qualified AST.Prim.TypeMask as M
 import qualified AST.Prim.TypeName as T
 import qualified AST.Prim.TypeVar as T
 import qualified Canonicalize.Environment as Env
+import qualified Canonicalize.Type as Type
 import qualified Elm.Interface as I
 import qualified Elm.ModuleName as ModuleName
 import qualified Nitpick.Utils as Nit
@@ -60,7 +61,37 @@ addTypes unions aliases env@(Env.Env home vs ts cs bs qvs qts qcs) =
       let cs'  = Map.union newCtors cs
       let env' = Env.Env home vs ts' cs' bs qvs qts qcs
 
+      checkRecordExtensions env' unions aliases
+
       return (env', types)
+
+
+
+-- CHECK RECORD EXTENSIONS
+--
+-- Canonicalizing the declared types again with the finished environment
+-- checks every alias application in them, including applications of aliases
+-- declared in this module, which phase 2 cannot look inside. The check is in
+-- canAlias in Canonicalize.Type. Everything else it could report has been
+-- reported already.
+
+
+checkRecordExtensions :: Env.Env -> [A.Located Src.Union] -> [A.Located Src.Alias] -> Result ()
+checkRecordExtensions env unions aliases =
+  Result $ \ok err ->
+    let
+      loop types =
+        case types of
+          [] -> ok ()
+          tipe : others -> Type.canonicalize env tipe (\_ -> loop others) err
+    in
+    loop (List.concatMap unionTypes unions ++ List.map aliasType aliases)
+  where
+    unionTypes (A.At _ (Src.Union _ _ variant variants)) =
+      List.concatMap (\(Src.Variant _ types) -> types) (variant : variants)
+
+    aliasType (A.At _ (Src.Alias _ _ tipe)) =
+      tipe
 
 
 

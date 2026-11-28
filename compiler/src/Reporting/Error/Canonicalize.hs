@@ -88,6 +88,7 @@ data Problem
   | NotFoundCtor A.Region (Maybe Module.Prefix) N.Name (PossibleNames N.Name)
   | NotFoundBinop A.Region Op.Name (Set.Set Op.Name)
   | PatternHasRecordCtor A.Region N.Name
+  | RecordExtensionNotRecord A.Region T.Name Index.ZeroBased
   | RecursiveAlias (A.Located T.Name) [T.Var] Src.Type (Graph.MinimalCycle T.Name)
   | RecursiveDecl (A.Located N.Name) (Graph.MinimalCycle N.Name)
   | BadLetRec_Value (A.Located N.Name) (Graph.MinimalCycle N.Name)
@@ -664,6 +665,20 @@ toProblemReport source problem =
           ,
             D.reflow $
               "I recommend matching the record as a variable and unpacking it later."
+          )
+
+    RecordExtensionNotRecord region alias index ->
+      Report.Report "BAD RECORD EXTENSION" region [] $
+        Code.toSnippet source region Nothing
+          (
+            D.reflow $
+              "The `" <> T.nameToChars alias <> "` type alias extends a record with its "
+              <> D.ordinal index <> " argument, so that argument must be a record type or\
+              \ a type variable. This is neither:"
+          ,
+            D.toSimpleHint $
+              "To add no fields, give it an empty record: `{}`. To add fields, give it a\
+              \ record type such as `{ name : String }`."
           )
 
     RecursiveAlias name args tipe others ->
