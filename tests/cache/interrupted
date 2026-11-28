@@ -25,6 +25,7 @@ case "$elm" in
 esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 bound=60
+heap=1g # each build's heap cap, so a runaway compiler cannot exhaust memory
 scratch="$(mktemp -d)"
 trap 'rm -r -- "$scratch"' EXIT
 
@@ -55,7 +56,7 @@ EOF
 printf 'module Foo exposing (x)\n\n\nx : Int\nx =\n    1\n' >"$app/src/Foo.elm"
 printf 'module Bar exposing (y)\n\nimport Foo\n\n\ny : Int\ny =\n    2\n' >"$app/src/Bar.elm"
 
-if ! (cd "$app" && timeout "$bound" "$elm" make src/Main.elm --output=main.js >"$scratch/first.log" 2>&1); then
+if ! (cd "$app" && timeout "$bound" "$elm" make src/Main.elm --output=main.js +RTS -N4 -A16m -M"$heap" -RTS >"$scratch/first.log" 2>&1); then
 	cat "$scratch/first.log" >&2
 	fail "the first build failed"
 fi
@@ -78,7 +79,7 @@ printf 'module Foo exposing (x)\n\n\nx : String\nx =\n    "1"\n' >"$app/src/Foo.
 # d.dat is written only after every module is done.
 rm -- "$stuff/Bar.elmo"
 mkfifo "$stuff/Bar.elmo"
-(cd "$app" && exec timeout "$bound" "$elm" make src/Main.elm --output=main.js >"$scratch/interrupted.log" 2>&1) &
+(cd "$app" && exec timeout "$bound" "$elm" make src/Main.elm --output=main.js +RTS -N4 -A16m -M"$heap" -RTS >"$scratch/interrupted.log" 2>&1) &
 build=$!
 # Wait until the build has written Foo's new interface or stopped by itself.
 waited=0
@@ -99,7 +100,7 @@ rm -- "$stuff/Bar.elmo"
 cp -p "$scratch/Bar.elmo.before" "$stuff/Bar.elmo"
 
 status=0
-(cd "$app" && timeout "$bound" "$elm" make src/Main.elm --output=main.js >"$scratch/next.log" 2>&1) || status=$?
+(cd "$app" && timeout "$bound" "$elm" make src/Main.elm --output=main.js +RTS -N4 -A16m -M"$heap" -RTS >"$scratch/next.log" 2>&1) || status=$?
 if [ "$status" = 0 ]; then
 	fail "after the interrupted build, the next build succeeded and missed the type error in Main (Foo.x is now a String)"
 fi

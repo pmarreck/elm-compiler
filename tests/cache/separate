@@ -28,6 +28,7 @@ case "$elm" in
 esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 bound=60
+heap=1g # each build's heap cap, so a runaway compiler cannot exhaust memory
 scratch="$(mktemp -d)"
 trap 'rm -r -- "$scratch"' EXIT
 
@@ -76,7 +77,7 @@ EOF
 }
 
 build() {
-	if ! (cd "$1" && timeout "$bound" "$elm" make src/Main.elm --output=main.js >log 2>&1); then
+	if ! (cd "$1" && timeout "$bound" "$elm" make src/Main.elm --output=main.js +RTS -N4 -A16m -M"$heap" -RTS >log 2>&1); then
 		cat "$1/log" >&2
 		fail "building $1 failed"
 	fi

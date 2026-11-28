@@ -12,6 +12,10 @@
 #
 # Each compile is bounded in time and heap, so a compiler that loops or keeps
 # allocating fails its case instead of stalling or exhausting the machine.
+# The runtime's threads and allocation areas are fixed too (-N4 -A16m): the
+# compiler's built-in -N -A128m reserves 128 MB per CPU, which on a machine
+# with many CPUs can exceed the heap cap depending on scheduling, making the
+# cap fail builds at random.
 set -euo pipefail
 bound=60
 heap=1g
@@ -64,7 +68,7 @@ for source in cases/*.elm; do
 	count=$((count + 1))
 
 	status=0
-	(cd "$project" && timeout "$bound" "$elm" make "$source" --output=/dev/null --report=json +RTS -M"$heap" -RTS) >"$scratch/stdout" 2>"$scratch/report" || status=$?
+	(cd "$project" && timeout "$bound" "$elm" make "$source" --output=/dev/null --report=json +RTS -N4 -A16m -M"$heap" -RTS) >"$scratch/stdout" 2>"$scratch/report" || status=$?
 	if [ "$status" = 0 ]; then
 		if [ -f "$expected" ]; then
 			echo "FAIL $name: compiled, but $expected expects errors" >&2

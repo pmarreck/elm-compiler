@@ -18,6 +18,8 @@
 # ELM defaults to `elm` on PATH. ELM_HOME must hold the pinned packages, as
 # `nix develop` and the Nix check arrange. Each build gets a bound far above
 # its normal time (well under a second), so a hang fails instead of stalling.
+# The cases are independent and run in parallel, CACHE_TEST_JOBS at a time
+# (default: the number of CPUs, at most 8). Each build's heap is capped.
 set -euo pipefail
 
 elm="${1:-elm}"
@@ -26,6 +28,13 @@ case "$elm" in
 esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 bound=60
+# Each build's heap is capped too, so a compiler that loops while allocating
+# (as 0.19.4-beta does on a truncated cache file) fails its own build instead
+# of exhausting the machine's memory.
+heap=1g
+# -N4 -A16m fixes the runtime's threads and allocation areas: the compiler's
+# built-in -N -A128m reserves 128 MB per CPU, which on a machine with many
+# CPUs can exceed the cap depending on scheduling.
 scratch="$(mktemp -d)"
 trap 'rm -r -- "$scratch"' EXIT
 
@@ -60,7 +69,7 @@ x : Int
 x =
     1
 EOF
-	(cd "$dir" && "$elm" make src/Main.elm --output=main.js >/dev/null)
+	(cd "$dir" && "$elm" make src/Main.elm --output=main.js +RTS -N4 -A16m -M"$heap" -RTS >/dev/null)
 }
 
 # Discover the cache files from a real build instead of naming them, so a
@@ -82,47 +91,78 @@ case "$cache" in
 		;;
 esac
 
-failures=0
+# run_case N FILE DAMAGE CHANGE: damages FILE in a fresh build of the project,
+# optionally changes Foo.elm, builds again and leaves the outcome in
+# case-N/verdict. Cases are independent, so they run in parallel.
+run_case() {
+	local count="$1" file="$2" damage="$3" change="$4"
+	local dir="$scratch/case-$count" target size status
+	fresh "$dir"
+	target="$dir/elm-stuff/$file"
+	size="$(stat -c %s "$target")"
+	# Rewritten with head and mv rather than truncate, which some hosts wrap
+	# with confirmation prompts.
+	case "$damage" in
+		half) head -c "$((size / 2))" "$target" >"$target.damaged" ;;
+		one) head -c 1 "$target" >"$target.damaged" ;;
+		empty) : >"$target.damaged" ;;
+		garbage) head -c "$size" /dev/zero | tr '\0' '\377' >"$target.damaged" ;;
+	esac
+	mv -- "$target.damaged" "$target"
+	if [ "$change" = changed ]; then
+		printf '\n' >>"$dir/src/Foo.elm"
+	fi
+
+	status=0
+	(cd "$dir" && timeout "$bound" "$elm" make src/Main.elm --output=main.js +RTS -N4 -A16m -M"$heap" -RTS >"$dir/log" 2>&1) || status=$?
+	if [ "$status" = 0 ]; then
+		echo rebuilt >"$dir/verdict"
+	elif [ "$status" = 124 ]; then
+		echo "FAIL $file ($damage, Foo.elm $change): the build hung for ${bound}s" >"$dir/verdict"
+	elif grep -q -- '-- CORRUPT CACHE --' "$dir/log"; then
+		echo diagnosed >"$dir/verdict"
+	else
+		{
+			echo "FAIL $file ($damage, Foo.elm $change): the build failed (exit $status) without a CORRUPT CACHE report:"
+			cat "$dir/log"
+		} >"$dir/verdict"
+	fi
+}
+
+# At most 8 builds at once by default, which also bounds the memory the
+# capped builds can take together.
+jobs="${CACHE_TEST_JOBS:-$(($(nproc) < 8 ? $(nproc) : 8))}"
 count=0
-recovered=0
-diagnosed=0
 for file in $cache; do
 	for damage in half one empty garbage; do
 		for change in unchanged changed; do
 			count=$((count + 1))
-			dir="$scratch/case-$count"
-			fresh "$dir"
-			target="$dir/elm-stuff/$file"
-			size="$(stat -c %s "$target")"
-			# Rewritten with head and mv rather than truncate, which some hosts
-			# wrap with confirmation prompts.
-			case "$damage" in
-				half) head -c "$((size / 2))" "$target" >"$target.damaged" ;;
-				one) head -c 1 "$target" >"$target.damaged" ;;
-				empty) : >"$target.damaged" ;;
-				garbage) head -c "$size" /dev/zero | tr '\0' '\377' >"$target.damaged" ;;
-			esac
-			mv -- "$target.damaged" "$target"
-			if [ "$change" = changed ]; then
-				printf '\n' >>"$dir/src/Foo.elm"
-			fi
-
-			status=0
-			(cd "$dir" && timeout "$bound" "$elm" make src/Main.elm --output=main.js >"$dir/log" 2>&1) || status=$?
-			if [ "$status" = 0 ]; then
-				recovered=$((recovered + 1))
-			elif [ "$status" = 124 ]; then
-				echo "FAIL $file ($damage, Foo.elm $change): the build hung for ${bound}s" >&2
-				failures=$((failures + 1))
-			elif grep -q -- '-- CORRUPT CACHE --' "$dir/log"; then
-				diagnosed=$((diagnosed + 1))
-			else
-				echo "FAIL $file ($damage, Foo.elm $change): the build failed (exit $status) without a CORRUPT CACHE report:" >&2
-				cat "$dir/log" >&2
-				failures=$((failures + 1))
-			fi
+			while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do
+				wait -n || true
+			done
+			run_case "$count" "$file" "$damage" "$change" &
 		done
 	done
+done
+wait
+
+# A case that left no verdict failed before deciding (its fresh build, say).
+failures=0
+recovered=0
+diagnosed=0
+for n in $(seq "$count"); do
+	verdict="$scratch/case-$n/verdict"
+	if [ ! -f "$verdict" ]; then
+		echo "FAIL case $n: it stopped before reaching a verdict" >&2
+		failures=$((failures + 1))
+	elif [ "$(cat "$verdict")" = rebuilt ]; then
+		recovered=$((recovered + 1))
+	elif [ "$(cat "$verdict")" = diagnosed ]; then
+		diagnosed=$((diagnosed + 1))
+	else
+		cat "$verdict" >&2
+		failures=$((failures + 1))
+	fi
 done
 
 if [ "$failures" != 0 ]; then
