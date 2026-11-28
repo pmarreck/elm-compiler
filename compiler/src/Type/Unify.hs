@@ -40,9 +40,8 @@ unify :: Variable -> Variable -> IO Answer
 unify v1 v2 =
   case guardedUnify v1 v2 of
     Unify k ->
-      k [] onSuccess $ \vars () ->
-        do  t1 <- Type.toErrorType v1
-            t2 <- Type.toErrorType v2
+      k [] onSuccess $ \vars failure ->
+        do  (t1, t2) <- Type.toErrorTypes (escapedVariable failure) v1 v2
             UF.union v1 v2 errorDescriptor
             return (Err vars t1 t2)
 
@@ -56,6 +55,33 @@ onSuccess vars () =
 errorDescriptor :: Descriptor
 errorDescriptor =
   Descriptor Error noRank noMark Nothing
+
+
+
+-- FAILURES
+
+
+-- Why unification failed. When a rigid variable would escape its scope (see
+-- mergeRigid), the report marks the flexible variable from the enclosing
+-- definition, so it can explain the problem instead of showing two type
+-- variables that look compatible.
+data Failure
+  = Mismatch
+  | Escape Variable
+
+
+-- Keeps the first escape, because it explains the error better than a
+-- mismatch found while unifying the rest of the type.
+instance Semigroup Failure where
+  (<>) Mismatch later = later
+  (<>) escape _ = escape
+
+
+escapedVariable :: Failure -> Maybe Variable
+escapedVariable failure =
+  case failure of
+    Mismatch -> Nothing
+    Escape var -> Just var
 
 
 
@@ -143,8 +169,32 @@ unifyFlexWithFlex context (T.Var name con) content (T.Var otherName otherCon) ot
 unifyRigidWithFlex :: Context -> T.Var -> Content -> T.Var -> Unify ()
 unifyRigidWithFlex context (T.Var _ rigidCon) rigidContent (T.Var _ flexCon) =
   T.unifyRigidWithFlex rigidCon flexCon
-    (merge context rigidContent)
+    (mergeRigid context rigidContent)
     mismatch
+
+
+-- A rigid variable comes from a type annotation and stands for any type
+-- within the definition that annotation belongs to, so it has that
+-- definition's rank. A flexible variable of lower rank belongs to an enclosing
+-- definition. Merging the two would let the rigid variable escape its scope:
+-- the annotation claims a generality the definition does not have, as in
+--
+--     f x =
+--       let
+--         y : a
+--         y = x
+--       in
+--       y
+--
+-- where `a` would become the type of `x`. That is a type error. Without this
+-- check the solver later finds `a` cannot be generalized and crashes.
+--
+-- The context's first variable is the rigid one.
+mergeRigid :: Context -> Content -> Unify ()
+mergeRigid context@(Context _ (Descriptor _ rigidRank _ _) flexVar (Descriptor _ flexRank _ _)) rigidContent =
+  if flexRank /= noRank && flexRank < rigidRank
+    then failWith (Escape flexVar)
+    else merge context rigidContent
 
 
 
@@ -247,7 +297,7 @@ occursCheck (Context _ _ var _) =
   Unify $ \vars ok err ->
     do  hasOccurred <- Occurs.occurs var
         if hasOccurred
-          then err vars ()
+          then err vars Mismatch
           else ok vars ()
 
 
@@ -300,30 +350,32 @@ unifyAlias context home name args realVar otherContent =
       merge context Error
 
 
-unifyArgs :: [Variable] -> A.Array Variable -> A.Array Variable -> ([Variable] -> () -> IO r) -> ([Variable] -> () -> IO r) -> IO r
+unifyArgs :: [Variable] -> A.Array Variable -> A.Array Variable -> ([Variable] -> () -> IO r) -> ([Variable] -> Failure -> IO r) -> IO r
 unifyArgs variables (A.Array sa1) (A.Array sa2) ok err =
   if isTrue# (len1 ==# len2)
-  then go variables 0# len1 ok
+  then go variables 0# len1 Nothing
   else
     if isTrue# (len1 <# len2)
-    then go variables 0# len1 err
-    else go variables 0# len2 err
+    then go variables 0# len1 (Just Mismatch)
+    else go variables 0# len2 (Just Mismatch)
   where
     len1 = sizeofSmallArray# sa1
     len2 = sizeofSmallArray# sa2
 
-    go vars i len done =
+    go vars i len failed =
       if isTrue# (i <# len)
       then
         case indexSmallArray# sa1 i of { (# arg1 #) ->
         case indexSmallArray# sa2 i of { (# arg2 #) ->
         case subUnify arg1 arg2     of {  Unify k   ->
           k vars
-            (\vs () -> go vs (i +# 1#) len done)
-            (\vs () -> go vs (i +# 1#) len err)
+            (\vs () -> go vs (i +# 1#) len failed)
+            (\vs failure -> go vs (i +# 1#) len (failed <> Just failure))
         }}}
       else
-        done vars ()
+        case failed of
+          Nothing -> ok vars ()
+          Just failure -> err vars failure
 
 
 
@@ -413,38 +465,40 @@ unifyStruct context flatType content otherContent =
 
 unifyRecord :: Context -> NEM.Map N.Name Variable -> Content -> NEM.Map N.Name Variable -> Unify ()
 unifyRecord context fields1 content fields2 =
-  do  isGood <- loop (NEM.toDict fields1) (NEM.toDict fields2)
-      if isGood
-        then merge context content
-        else mismatch
+  do  failed <- loop (NEM.toDict fields1) (NEM.toDict fields2)
+      case failed of
+        Nothing -> merge context content
+        Just failure -> failWith failure
   where
-    loop Tip Tip = return True
-    loop _   Tip = return False
-    loop Tip _   = return False
+    loop Tip Tip = return Nothing
+    loop _   Tip = return (Just Mismatch)
+    loop Tip _   = return (Just Mismatch)
     loop (Bin _ k v l r) t2 =
       case Map.splitLookup k t2 of
         (l2, mv2, r2) ->
           case mv2 of
             Nothing ->
-              do  _ <- loop l l2
-                  _ <- loop r r2
-                  return False
+              do  a <- loop l l2
+                  b <- loop r r2
+                  return (Just Mismatch <> a <> b)
 
             Just v2 ->
               do  a <- loop l l2
                   b <- unifyField v v2
                   c <- loop r r2
-                  return (a && b && c)
+                  return (a <> b <> c)
 
 
-unifyField :: Variable -> Variable -> Unify Bool
+-- Nothing when the fields unify. A failure is kept rather than reduced to a
+-- Bool so that an escape inside a record is reported as one.
+unifyField :: Variable -> Variable -> Unify (Maybe Failure)
 unifyField actual expected =
   Unify $ \vars ok _ ->
     case subUnify actual expected of
       Unify k ->
         k vars
-          (\vs () -> ok vs True)
-          (\vs () -> ok vs False)
+          (\vs () -> ok vs Nothing)
+          (\vs failure -> ok vs (Just failure))
 
 
 
@@ -453,17 +507,18 @@ unifyField actual expected =
 
 unifyRecExt :: Context -> NEM.Map N.Name Variable -> Content -> NEM.Map N.Name Variable -> Variable -> Unify ()
 unifyRecExt context fields1 content partial2 ext2 =
-  do  isGood <- loop (NEM.toDict fields1) (NEM.toDict partial2)
-      if isGood
-        then
+  do  failed <- loop (NEM.toDict fields1) (NEM.toDict partial2)
+      case failed of
+        Nothing ->
           do  ext1 <- fresh context (Structure (diff fields1 partial2))
               subUnify ext1 ext2
               merge context content
-        else
-          mismatch
+
+        Just failure ->
+          failWith failure
   where
-    loop _   Tip = return True
-    loop Tip _   = return False
+    loop _   Tip = return Nothing
+    loop Tip _   = return (Just Mismatch)
     loop (Bin _ k v l r) t2 =
       case Map.splitLookup k t2 of
         (l2, mv2, r2) ->
@@ -471,13 +526,13 @@ unifyRecExt context fields1 content partial2 ext2 =
             Nothing ->
               do  a <- loop l l2
                   b <- loop r r2
-                  return (a && b)
+                  return (a <> b)
 
             Just v2 ->
               do  a <- loop l l2
                   b <- unifyField v v2
                   c <- loop r r2
-                  return (a && b && c)
+                  return (a <> b <> c)
 
     diff f1 p2 =
       if NEM.size f1 == NEM.size p2
@@ -493,10 +548,10 @@ unifyRecExt context fields1 content partial2 ext2 =
 
 unifyExtExt :: Context -> NEM.Map N.Name Variable -> Variable -> Content -> NEM.Map N.Name Variable -> Variable -> Content -> Unify ()
 unifyExtExt context partial1 ext1 content partial2 ext2 otherContent =
-  do  numOverlap <- loop (NEM.toDict partial1) (NEM.toDict partial2)
-      if numOverlap < 0
-        then mismatch
-        else
+  do  overlap <- loop (NEM.toDict partial1) (NEM.toDict partial2)
+      case overlap of
+        Left failure -> failWith failure
+        Right numOverlap ->
           if NEM.size partial1 == numOverlap
           then
             if NEM.size partial2 == numOverlap
@@ -521,8 +576,9 @@ unifyExtExt context partial1 ext1 content partial2 ext2 otherContent =
                   subUnify leftover1 ext2
                   merge context (Structure (ExtRec1 order (NEM.union partial1 partial2) ext))
   where
-    loop _   Tip = return 0
-    loop Tip _   = return 0
+    -- The number of shared fields, or why one of them failed to unify.
+    loop _   Tip = return (Right 0)
+    loop Tip _   = return (Right 0)
     loop (Bin _ k v l r) t2 =
       case Map.splitLookup k t2 of
         (l2, mv2, r2) ->
@@ -530,13 +586,18 @@ unifyExtExt context partial1 ext1 content partial2 ext2 otherContent =
             Nothing ->
               do  x <- loop l l2
                   y <- loop r r2
-                  return $! x + y
+                  return (addOverlap x y)
 
             Just v2 ->
               do  x <- loop l l2
                   b <- unifyField v v2
                   y <- loop r r2
-                  return $! x + y + (if b then 1 else -0x100000000)
+                  return (addOverlap (addOverlap x (maybe (Right 1) Left b)) y)
+
+    addOverlap (Right x) (Right y) = Right $! x + y
+    addOverlap (Left  x) (Left  y) = Left (x <> y)
+    addOverlap (Left  x) (Right _) = Left x
+    addOverlap (Right _) (Left  y) = Left y
 
     diff p1 p2 ext =
       Structure (ExtRec1 order (NEM.unsafeDiff p1 p2) ext)
@@ -589,7 +650,7 @@ flattenHelp fields variable =
 
 newtype Unify a =
   Unify (forall r.
-    [Variable] -> ([Variable] -> a -> IO r) -> ([Variable] -> () -> IO r) -> IO r
+    [Variable] -> ([Variable] -> a -> IO r) -> ([Variable] -> Failure -> IO r) -> IO r
   )
 
 
@@ -602,8 +663,13 @@ register desc =
 
 mismatch :: Unify a
 mismatch =
+  failWith Mismatch
+
+
+failWith :: Failure -> Unify a
+failWith failure =
   Unify $ \vars _ err ->
-    err vars ()
+    err vars failure
 
 
 io :: IO a -> Unify a

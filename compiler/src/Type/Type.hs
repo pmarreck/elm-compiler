@@ -13,6 +13,7 @@ module Type.Type
   --
   , toAnnotation
   , toErrorType
+  , toErrorTypes
   )
   where
 
@@ -196,6 +197,20 @@ toErrorType variable =
   run variable variableToErrorType (\_ tipe -> tipe)
 
 
+-- Converts the two sides of a failed unification. Their variables are named
+-- together, so a name chosen for one side cannot repeat a name on the other.
+-- `escaped` is the flexible variable that a rigid variable would have escaped
+-- into, when that is why unification failed; it becomes an Err.Outer.
+toErrorTypes :: Maybe Variable -> Variable -> Variable -> IO (Err.Type, Err.Type)
+toErrorTypes escaped var1 var2 =
+  do  seen1 <- toUniques var1 Map.empty
+      seen2 <- toUniques var2 seen1
+      state <- initState escaped seen2
+      case (,) <$> variableToErrorType var1 <*> variableToErrorType var2 of
+        Namer k ->
+          k state $ \_ types -> return types
+
+
 variableToErrorType :: Variable -> Namer Err.Type
 variableToErrorType variable =
   do  descriptor <- io $ UF.get variable
@@ -213,7 +228,9 @@ contentToErrorType :: Variable -> Content -> Namer Err.Type
 contentToErrorType variable content =
   case content of
     Structure        t -> termToErrorType t
-    Flex             v -> getFlex variable v (\w _ -> Err.Flex w)
+    Flex             v ->
+      do  outer <- isEscaped variable
+          getFlex variable v (\w _ -> if outer then Err.Outer w else Err.Flex w)
     Rigid            v -> return (Err.Rigid v)
     Alias h n m xs _ v -> alias h n m xs v
     Error              -> return Err.Error
@@ -242,6 +259,7 @@ flattenErrorFunction arg result =
   case result of
     Err.Lambda x y zs   -> Err.Lambda arg x (y:zs)
     Err.Flex _          -> func
+    Err.Outer _         -> func
     Err.Rigid _         -> func
     Err.Error           -> func
     Err.Infinite        -> func
@@ -264,6 +282,7 @@ flattenErrorRecord fields ext =
     Err.Record fs       -> Err.Record (F.extend fields fs)
     Err.ExtRec fs e     -> Err.ExtRec (F.extend fields fs) e
     Err.Flex  v         -> Err.ExtRec fields (Err.ExtFlex  v)
+    Err.Outer v         -> Err.ExtRec fields (Err.ExtFlex  v)
     Err.Rigid v         -> Err.ExtRec fields (Err.ExtRigid v)
     Err.Alias _ _ _ _ t -> flattenErrorRecord fields t
     Err.Error           -> Err.Error
@@ -354,32 +373,41 @@ data State =
   State
     { _registry :: T.Registry T.Var
     , _counts :: MutableByteArray# RealWorld
+    , _escaped :: Maybe Variable
     }
 
 
 run :: Variable -> (Variable -> Namer t) -> (A.Array T.Var -> t -> result) -> IO result
 run variable toNamer toResult =
   do  seen  <- toUniques variable Map.empty
-      state <- initState seen
+      state <- initState Nothing seen
       case toNamer variable of
         Namer k ->
-          k state $ \(State vars _) tipe ->
+          k state $ \(State vars _ _) tipe ->
             return (toResult (T.toArray vars) tipe)
 
 
-initState :: Map.Map T.Var Variable -> IO State
-initState seen =
+initState :: Maybe Variable -> Map.Map T.Var Variable -> IO State
+initState escaped seen =
   IO $ \s0 ->
     case newByteArray# 5#                  s0 of { (# s1, mba #) ->
     case writeWord64Array# mba 0# 0#Word64 s1 of {    s2         ->
     case writeWord64Array# mba 1# 0#Word64 s2 of {    s3         ->
-      (# s3, State (T.fromDict seen) mba #)
+      (# s3, State (T.fromDict seen) mba escaped #)
   }}}
 
 
 io :: IO a -> Namer a
 io task =
   Namer $ \state ok -> ok state =<< task
+
+
+isEscaped :: Variable -> Namer Bool
+isEscaped variable =
+  Namer $ \state ok ->
+    case _escaped state of
+      Nothing  -> ok state False
+      Just var -> ok state =<< UF.equivalent variable var
 
 
 
@@ -391,7 +419,7 @@ io task =
 
 getRigid :: T.Var -> Namer T.Index
 getRigid var =
-  Namer $ \state@(State registry _) ok ->
+  Namer $ \state@(State registry _ _) ok ->
     ok state (T.lookup var registry)
 
 
@@ -415,14 +443,14 @@ getFlex variable var@(T.Var name con) mk =
     register offset gen =
       if S.isEmpty name
       then
-        Namer $ \(State seen counts) ok ->
+        Namer $ \(State seen counts escaped) ok ->
           do  i <- readWord8Array offset counts
               let !(I# j, namedVar, index, newSeen) = T.registerNext gen i seen
               writeWord8Array offset j counts
               UF.modify variable (\desc -> desc { _content = Flex var })
-              ok (State newSeen counts) (mk namedVar index)
+              ok (State newSeen counts escaped) (mk namedVar index)
       else
-        Namer $ \state@(State registry _) ok ->
+        Namer $ \state@(State registry _ _) ok ->
           ok state (mk var (T.lookup var registry))
 
 

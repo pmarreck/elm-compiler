@@ -46,6 +46,9 @@ data Error
   = BadExpr A.Region Category T.Type (Expected T.Type)
   | BadPattern A.Region PCategory T.Type (PExpected T.Type)
   | InfiniteType A.Region N.Name T.Type
+    -- The type variables of a definition's annotation that are still tied
+    -- to an enclosing definition after generalization, and the annotation.
+  | AnnotationTooGeneral A.Region N.Name T.Var [T.Var] T.Type
 
 
 
@@ -182,6 +185,9 @@ toReport source localizer err =
 
     InfiniteType region name overallType ->
       toInfiniteReport source localizer region name overallType
+
+    AnnotationTooGeneral region name var otherVars annotation ->
+      toTooGeneralReport source localizer region name var otherVars annotation
 
 
 
@@ -470,6 +476,8 @@ problemToHint problem =
     T.HaveRigid x t -> badRigidHint x t
     T.WantRigid t x -> badRigidHint x t
 
+    T.RigidEscape x -> rigidEscapeHint x
+
     T.HaveExtFlex x -> badFlex Have x BF_Record
     T.WantExtFlex x -> badFlex Want x BF_Record
 
@@ -532,6 +540,7 @@ badFlexHint d x tipe =
     T.Infinite        -> Hint0
     T.Error           -> Hint0
     T.Flex  y         -> badFlexFlex x y
+    T.Outer y         -> badFlexFlex x y
     T.Rigid y         -> badRigidFlex y x
     T.Type  h n _ _   -> badFlex d x (BF_Type h n)
     T.Alias h n _ _ _ -> badFlex d x (BF_Alias h n)
@@ -659,6 +668,7 @@ badRigidHint x tipe =
     T.Infinite        -> Hint0
     T.Error           -> Hint0
     T.Flex  y         -> badRigidFlex  x y
+    T.Outer _         -> rigidEscapeHint x
     T.Rigid y         -> badRigidRigid x y
     T.Type  _ n _ _   -> badRigid x $ "a `" ++ T.nameToChars n ++ "` value"
     T.Alias _ n _ _ _ -> badRigid x $ "a `" ++ T.nameToChars n ++ "` value"
@@ -671,25 +681,49 @@ badRigidHint x tipe =
 
 
 badRigid :: T.Var -> String -> Hint
-badRigid var@(T.Var _ con) aThing =
+badRigid var aThing =
   HintN
     (
       D.toSimpleHint $
         "Your type annotation uses type variable `" ++ T.varToChars var ++
-        "` which means " ++ anyTypeOfThing ++ " can flow through, but your code\
+        "` which means " ++ anyTypeOfThing var ++ " can flow through, but your code\
         \ is saying it specifically wants " ++ aThing ++ ". Maybe change your type\
         \ annotation to be more specific? Maybe change the code to be more general?"
     )
     [ D.reflowLink "Read" "type-annotations" "for more advice!"
     ]
-  where
-    anyTypeOfThing =
-      case con of
-        T.Any        -> "any value (Int, Float, String, Bool, List, etc.)"
-        T.Comparable -> "any comparable value (Int, Float, Char, String, etc.)"
-        T.Appendable -> "any String or List"
-        T.CompAppend -> "any comparable String or List"
-        T.Number     -> "both Int and Float"
+
+
+anyTypeOfThing :: T.Var -> String
+anyTypeOfThing (T.Var _ con) =
+  case con of
+    T.Any        -> "any value (Int, Float, String, Bool, List, etc.)"
+    T.Comparable -> "any comparable value (Int, Float, Char, String, etc.)"
+    T.Appendable -> "any String or List"
+    T.CompAppend -> "any comparable String or List"
+    T.Number     -> "both Int and Float"
+
+
+-- The annotation's variable met the type of something an enclosing definition
+-- fixes, such as one of its arguments, so the variable cannot be generalized.
+rigidEscapeHint :: T.Var -> Hint
+rigidEscapeHint var =
+  let
+    name = T.varToChars var
+  in
+  HintN
+    (
+      D.toSimpleHint $
+        "Your type annotation uses type variable `" ++ name ++ "` which means "
+        ++ anyTypeOfThing var ++ " can flow through, but your code connects `"
+        ++ name ++ "` to a type that an enclosing definition fixes, such as the\
+        \ type of one of its arguments. Remove `" ++ name ++ "` from this type\
+        \ annotation, or give the enclosing definition a type annotation that\
+        \ uses `" ++ name ++ "` too: an annotation shares its type variables with\
+        \ the annotations nested inside its definition."
+    )
+    [ D.reflowLink "Read" "type-annotations" "for more advice!"
+    ]
 
 
 badRigidFlex :: T.Var -> T.Var -> Hint
@@ -1659,3 +1693,51 @@ toInfiniteReport source localizer region name overallType =
               "to get unstuck!"
           ]
       )
+
+
+
+-- ANNOTATION TOO GENERAL
+
+
+toTooGeneralReport :: Code.Source -> T.Localizer -> A.Region -> N.Name -> T.Var -> [T.Var] -> T.Type -> Report.Report
+toTooGeneralReport source localizer region name firstVar otherVars annotation =
+  let
+    quoted = map (\var -> "`" ++ T.varToChars var ++ "`") (firstVar : otherVars)
+    -- The variables as a phrase, what can flow through them, and how to
+    -- refer to them as a subject and as an object.
+    (them, anything, subject, object) =
+      case quoted of
+        [one] -> ("type variable " ++ one, anyTypeOfThing firstVar, one, one)
+        _ -> ("type variables " ++ commaList quoted, "any value", "they", commaList quoted)
+    through =
+      case otherVars of
+        [] -> " can flow through:"
+        _ -> " can flow through each of them:"
+  in
+  Report.Report "TYPE MISMATCH" region [] $
+    Code.toSnippet source region Nothing
+      ( D.reflow $
+          "The type annotation on `" ++ N.toChars name ++ "` uses " ++ them
+          ++ ", which means " ++ anything ++ through
+      , D.stack $
+          [ D.indent 4 (D.dullyellow (T.errToDoc localizer T.None annotation))
+          , D.reflow $
+              "But `" ++ N.toChars name ++ "` depends on something from outside its\
+              \ definition whose type involves " ++ object ++ ", so " ++ subject
+              ++ " cannot be any type here."
+          , D.toSimpleHint $
+              "Remove " ++ object ++ " from this type annotation, or give the enclosing\
+              \ definition a type annotation that uses " ++ object ++ " too: an annotation\
+              \ shares its type variables with the annotations nested inside its definition."
+          , D.reflowLink "Read" "type-annotations" "for more advice!"
+          ]
+      )
+
+
+commaList :: [String] -> String
+commaList items =
+  case items of
+    [] -> ""
+    [one] -> one
+    [one, two] -> one ++ " and " ++ two
+    one : rest -> one ++ ", " ++ commaList rest

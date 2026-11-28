@@ -121,6 +121,9 @@ data Type
   | Infinite
   | Error
   | Flex  T.Var
+    -- A flexible variable from an enclosing definition that a rigid variable
+    -- of an inner annotation would have escaped into. Shown like Flex.
+  | Outer T.Var
   | Rigid T.Var
   | Type  ModuleName.Canonical T.Name M.Mask [Type]
   | Alias ModuleName.Canonical T.Name M.Mask [Type] Type
@@ -163,6 +166,7 @@ errToDoc localizer =
         Infinite         -> "∞"
         Error            -> "?"
         Flex  v          -> D.fromVar v
+        Outer v          -> D.fromVar v
         Rigid v          -> D.fromVar v
         Type  h n _ xs   -> apply ctx (localName localizer h n) (map (go App) xs)
         Alias h n _ xs _ -> apply ctx (localName localizer h n) (map (go App) xs)
@@ -335,6 +339,8 @@ data Problem
   | WantFlex  Type T.Var
   | WantRigid Type T.Var
   --
+  | RigidEscape T.Var
+  --
   | HaveExtFlex T.Var
   | WantExtFlex T.Var
   --
@@ -401,6 +407,11 @@ toDiff localizer ctx tipe1 tipe2 =
 
     (Flex  x, Flex  y) | x == y -> same localizer ctx tipe1
     (Rigid x, Rigid y) | x == y -> same localizer ctx tipe1
+
+    (Outer _, Rigid x) -> rigidEscape localizer ctx tipe1 tipe2 x
+    (Rigid x, Outer _) -> rigidEscape localizer ctx tipe1 tipe2 x
+    (Outer x, _      ) -> toDiff localizer ctx (Flex x) tipe2
+    (_      , Outer x) -> toDiff localizer ctx tipe1 (Flex x)
 
     (Lambda a b cs, Lambda x y zs) ->
       if length cs == length zs then
@@ -544,6 +555,16 @@ different a b problems =
   Diff a b (Different problems)
 
 
+-- The rigid variable `rigid` of an inner annotation met a variable whose type
+-- an enclosing definition fixes.
+rigidEscape :: Localizer -> Context -> Type -> Type -> T.Var -> Diff D.Doc
+rigidEscape localizer ctx t1 t2 rigid =
+  different
+    (D.dullyellow (errToDoc localizer ctx t1))
+    (D.dullyellow (errToDoc localizer ctx t2))
+    (Bag.one (RigidEscape rigid))
+
+
 isSimilar :: Diff a -> Bool
 isSimilar (Diff _ _ status) =
   case status of
@@ -593,6 +614,7 @@ flexUnifies (T.Var _ con) tipe =
             Infinite         -> False
             Error            -> False
             Flex  v          -> flexWithFlex con v
+            Outer v          -> flexWithFlex con v
             Rigid v          -> rigidWithFlex v con
             Type  _ _ m xs   -> isGoodMask m && all go xs
             Alias _ _ m xs _ -> isGoodMask m && all go xs
@@ -614,6 +636,7 @@ flexUnifies (T.Var _ con) tipe =
         Infinite        -> False
         Error           -> False
         Flex  v         -> flexWithFlex con v
+        Outer v         -> flexWithFlex con v
         Rigid v         -> rigidWithFlex v con
         Type  h n _ xs  -> isAppendable h n && (notComp || all (crawl M.isComparable) xs)
         Alias _ _ _ _ t -> appendable notComp t
@@ -904,6 +927,7 @@ iteratedDealias tipe =
     Infinite        -> tipe
     Error           -> tipe
     Flex  _         -> tipe
+    Outer _         -> tipe
     Rigid _         -> tipe
     Type  _ _ _ _   -> tipe
     Alias _ _ _ _ t -> iteratedDealias t
