@@ -25,6 +25,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 scratch="$(mktemp -d)"
 trap 'rm -r -- "$scratch"' EXIT
 
+# Compile in a fresh copy every run. A reused elm-stuff keeps modules that an
+# earlier compiler built, and Elm does not rebuild an unchanged module for a
+# different compiler of the same version, so a case could pass without being
+# compiled at all.
+project="$scratch/project"
+mkdir -p "$project"
+cp elm.json "$project/elm.json"
+cp -r cases "$project/cases"
+
 # One report as text: a heading per problem with its file and position, then
 # the message without colors, with a blank line between problems.
 render() {
@@ -49,7 +58,7 @@ for source in cases/*.elm; do
 	expected="cases/$name.expected"
 	count=$((count + 1))
 
-	if "$elm" make "$source" --output=/dev/null --report=json >"$scratch/stdout" 2>"$scratch/report"; then
+	if (cd "$project" && "$elm" make "$source" --output=/dev/null --report=json) >"$scratch/stdout" 2>"$scratch/report"; then
 		if [ -f "$expected" ]; then
 			echo "FAIL $name: compiled, but $expected expects errors" >&2
 			failures=$((failures + 1))
