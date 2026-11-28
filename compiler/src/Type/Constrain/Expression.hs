@@ -92,7 +92,7 @@ conDeclRec def0 defs0 bodyCon =
           do  (localVars, (newRtv, newRigids)) <- A.foldlMapIO addRTV (rtv, []) freeVars
               let tipe = TypeN localVars iType
               exprCon <- constrain newRtv expr $ FromAnnotation name 0 TypedBody tipe
-              let rigidCon = CLet newRigids [] Map.empty exprCon CTrue
+              let rigidCon = CLet newRigids [] (defHeader name region tipe) exprCon CTrue
               cont (addInfo newRigids rigidCon name region tipe rigidInfo) flexInfo
 
         Can.DFunc_ (A.At region name) arg args expr ->
@@ -110,7 +110,7 @@ conDeclRec def0 defs0 bodyCon =
               let expected = FromAnnotation name (1 + List.length args) TypedBody resultType
               exprCon <- constrain newRtv expr expected
               let letCon = CLet [] pvars headers (CAnd (List.reverse revCons)) exprCon
-              let rigidCon = CLet newRigids [] Map.empty letCon CTrue
+              let rigidCon = CLet newRigids [] (defHeader name region tipe) letCon CTrue
               cont (addInfo newRigids rigidCon name region tipe rigidInfo) flexInfo
 
 
@@ -700,6 +700,15 @@ addInfo newVars con name region tipe (Info vars cons headers) =
   Info (newVars ++ vars) (con : cons) (Map.insert name (A.At region tipe) headers)
 
 
+-- The header of the let that checks a recursive definition's annotation. It
+-- names the definition, so that a type variable of the annotation that cannot
+-- be generalized is reported against it. The let's body is CTrue, so nothing
+-- else sees the header.
+defHeader :: N.Name -> A.Region -> Type -> Map.Map N.Name (A.Located Type)
+defHeader name region tipe =
+  Map.singleton name (A.At region tipe)
+
+
 conLetRec :: RTV -> Can.Func -> [Can.Func] -> Constraint -> IO Constraint
 conLetRec rtv func0 funcs0 bodyCon =
     step func0 emptyInfo emptyInfo (loop funcs0)
@@ -733,7 +742,7 @@ conLetRec rtv func0 funcs0 bodyCon =
               let (Pattern.State headers pvars revCons) = state
               exprCon <- constrain newRtv expr $ FromAnnotation name (1 + List.length args) TypedBody resultType
               let letCon = CLet [] pvars headers (CAnd (List.reverse revCons)) exprCon
-              let rigidCon = CLet newRigids [] Map.empty letCon CTrue
+              let rigidCon = CLet newRigids [] (defHeader name region tipe) letCon CTrue
               cont (addInfo newRigids rigidCon name region tipe rigidInfo) flexInfo
 
 
