@@ -336,7 +336,11 @@ verifyDependencies writer env@(Env key stuff cache _ _ _) time outline solution 
           in
           do  File.writeBytes_ writer (R.objects    stuff) Opt.eGlobalGraph objs
               File.writeBytes_ writer (R.interfaces stuff) (E.dict32 ModuleName.eCanonical I.eDependencyInterface) ifaces
-              File.writeBytes_ writer (R.details    stuff) eDetails details
+              -- Synchronous: the build that follows writes d.dat again when it
+              -- finishes, and a write still running in the background would
+              -- either make that one fail ("resource busy (file is locked)")
+              -- or land after it, replacing its record of compiled modules.
+              File.writeBytes  writer (R.details    stuff) eDetails details
               return (Right details)
 
 
