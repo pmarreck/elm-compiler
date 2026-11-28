@@ -79,6 +79,16 @@ lists them with the issues they fix.
   record of compiled modules, so the next build recompiles everything. The
   first write now finishes before the build starts (present in 0.19.3 and
   0.19.4-beta; no upstream issue yet).
+- **Canonicalizing a large module is no longer quadratic.** For every
+  `let`, lambda and case branch, upstream merges the names it binds with
+  the module's whole environment, every top-level definition and imported
+  name, and rebuilds that environment. In a generated module of 1600
+  annotated functions, that was over half of the compiler's allocation.
+  This fork looks up only the new names and reports shadowing exactly as
+  before (8af45b1e, a standalone commit on 0.19.4-beta). Allocation for
+  that module falls from 2.29 GB to 1.0 GB, and `tests/perf/growth`
+  checks that allocation grows linearly with a module's size (present in
+  0.19.3 and 0.19.4-beta; no upstream issue).
 - **Recursive functions are generated again.** 0.19.4-beta leaves the first
   definition of every recursive group out of the generated JavaScript, so
   calling a recursive function fails with "ReferenceError: ... is not
