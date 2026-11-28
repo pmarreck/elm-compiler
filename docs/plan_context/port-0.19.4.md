@@ -19,7 +19,7 @@ branch is merged into the local `main`.
 | 30a57c81 | #1639, #2001, #2013, #2014, #2077, #2100, #2185, #2301 | unifier escape check plus the post-generalization report; also fixes the three above on its own |
 | 446c4e73 | #2176 | BAD RECORD EXTENSION; on 0.19.4-beta the issue's own program compiles, but a type error involving the alias crashes the report |
 | f4ccbc8a | #2365 | 0.19.4 regression: every recursive function missing from the generated JavaScript |
-| 75340ed8 | none filed | 0.19.4 regression: unifying two extensible records that each add a field runs until memory runs out; found compiling quiet_depths |
+| 75340ed8 | #2370 (filed 2026-11-27) | 0.19.4 regression: unifying two extensible records that each add a field runs until memory runs out; found compiling quiet_depths |
 
 The 0.19.3-based fix commits (7c40401b, f6a27629, 0a673411, 073493de,
 0bfe85a2) stay in history; they carry fork files, so they are not the ones

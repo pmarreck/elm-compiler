@@ -28,7 +28,7 @@ the compiler's source, so it can be read or applied on its own.
 | [`446c4e73`](https://github.com/pmarreck/elm-compiler/commit/446c4e73d97887f3f88c61c6357af4c3f008554c) | #2176 | An alias argument used as a record extension must be a record or a type variable; anything else is BAD RECORD EXTENSION |
 | [`121c4b28`](https://github.com/pmarreck/elm-compiler/commit/121c4b2891cf5f49620e13fa180ce2bfca400abf) | #2367 | The binary file decoder treats end of file as corruption instead of waiting forever for more bytes |
 | [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | #2365 | The first definition of each recursive group is optimized and generated again, as in 0.19.3 |
-| [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | not yet filed | Unifying two extensible records that each add a field gives each extension the other record's fields, as in 0.19.3 |
+| [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | #2370 | Unifying two extensible records that each add a field gives each extension the other record's fields, as in 0.19.3 |
 
 `30a57c81` also fixes #2066, #2146 and #2153 by itself; `92dc766f` is the
 smaller, direct fix for them. The earlier fixes for 0.19.3 (`7c40401b`,
@@ -54,7 +54,7 @@ the ones to read or apply.
 | [#2176](https://github.com/elm/compiler/issues/2176) | crash, "Used toAnnotation on a type that is not well-formed" | compiles; a type error involving the alias crashes, "ran into invalid record extension (Unit)" | BAD RECORD EXTENSION (`446c4e73`) | BAD RECORD EXTENSION | `RecordExtensionUnit` (same form) |
 | [#2367](https://github.com/elm/compiler/issues/2367) | truncated `.elmi` or `.elmo`: hangs | hangs | `.elmi`: rebuilds; `.elmo`: CORRUPT CACHE (`121c4b28`) | same | `tests/cache/run` (every cache file, four kinds of damage) |
 | [#2365](https://github.com/elm/compiler/issues/2365) | prints 55 | `ReferenceError: $author$project$Main$count is not defined` | prints 55 (`f4ccbc8a`) | prints 55 | the Nix smoke test's recursive functions |
-| not filed | compiles in 0.8 s | heap exhausted (2 GB cap) after 22 s | compiles in 0.8 s (`75340ed8`) | compiles | `ExtensibleRecordsDisjoint`, `ExtensibleRecordsDisjointMissing` |
+| [#2370](https://github.com/elm/compiler/issues/2370) | compiles in 0.8 s | heap exhausted (2 GB cap) after 22 s | compiles in 0.8 s (`75340ed8`) | compiles | `ExtensibleRecordsDisjoint`, `ExtensibleRecordsDisjointMissing` |
 
 Crashes print "You ran into a compiler bug" with the solver's
 `name [rank = N]` signature (for #2176, the message shown). The regression

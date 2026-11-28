@@ -67,7 +67,8 @@ lists them with the issues they fix.
   other record's, so checking a program such as
   `resolve : ({ t | f : Float } -> { t | f : Float }) -> Int` applied to
   `hurtHull : { a | hull : Float } -> { a | hull : Float }` grew the
-  records until memory ran out. This fork builds them as 0.19.3 did.
+  records until memory ran out (elm/compiler #2370). This fork builds them
+  as 0.19.3 did.
 - **Compiled code is kept apart from stock Elm's.** The compiler reports
   upstream's version (see Requirements), and stock Elm names its compiled
   caches after the version alone, reusing whatever any compiler of that

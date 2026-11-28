@@ -53,7 +53,26 @@ Both are proposals. Nothing in them has been implemented or measured.
    of `comparable`. Under a total policy (no exceeded states, no work limit),
    comparison is total, so that policy can offer an infallible comparison.
 
-## Open questions for the owner
+## Answered (owner, 2026-11-27 23:30 to 23:45)
+
+- **In-range results that do not fit** round to the best rational
+  approximation whose components fit (continued fractions), with a fixed
+  tie rule.
+- **Binary exponent**, as the spec says; no decimal or base-256 comparison.
+- **The Rust core has its own repository**, `pdea` (created 2026-11-27,
+  local only so far, with its own agent), consumed here as a pinned flake
+  input. The Elm side (type, literals, operators, kernel bridge) stays in
+  this fork; the ABI is negotiated between the two projects' agents.
+- **Width.** The owner's packed picture is a word holding a sign, a signed
+  exponent field and the mantissa (for 64 bits: a 7-bit exponent, -64..+63).
+  With a numerator and a denominator sharing the mantissa, the packing also
+  records where the numerator ends. The owner found 64 bits cramped and
+  asked for **128 bits as the default if it costs little**, aligned with
+  machine words, and to **experiment with Exact(64) and Exact(128)** first.
+- **Proofs:** try Rust's own verification tooling (Verus, Kani, Creusot)
+  before Lean 4.
+
+## Open questions for the owner (earlier list; the first three are now answered above)
 
 - **MAX(64) and MIN(64) against the bit budget.** Under the spec's cost
   `2 + L(n) + L(d) + L(|e|)`, 2^64 - 1 at exponent 0 costs 68 bits, so it

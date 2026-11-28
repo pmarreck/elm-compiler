@@ -21,7 +21,7 @@ method, the result for every issue on each version and its regression test.
 | [#2176](https://github.com/elm/compiler/issues/2176) | [`446c4e73`](https://github.com/pmarreck/elm-compiler/commit/446c4e73d97887f3f88c61c6357af4c3f008554c) | An extensible record alias given a non-record extension: 0.19.3 crashes on the issue's program, and 0.19.4-beta crashes reporting a type error that involves the alias; now reported as BAD RECORD EXTENSION |
 | [#2367](https://github.com/elm/compiler/issues/2367) | [`121c4b28`](https://github.com/pmarreck/elm-compiler/commit/121c4b2891cf5f49620e13fa180ce2bfca400abf) | A truncated file in `elm-stuff/`, left by a killed build, hangs every later build |
 | [#2365](https://github.com/elm/compiler/issues/2365) | [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | New in 0.19.4-beta: recursive functions are missing from the generated JavaScript |
-| none filed yet | [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | New in 0.19.4-beta: unifying two extensible records that each add a field exhausts memory |
+| [#2370](https://github.com/elm/compiler/issues/2370) | [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | New in 0.19.4-beta: unifying two extensible records that each add a field exhausts memory |
 
 The first four rows crash or hang on both Elm 0.19.3 and 0.19.4-beta. The
 last two are regressions in 0.19.4-beta that 0.19.3 does not have. With the
