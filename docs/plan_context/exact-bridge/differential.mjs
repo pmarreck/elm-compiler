@@ -1,7 +1,8 @@
 // Checks that the bridge's fast path changes no result: every operation runs
 // through two bridges over the same module, one with the fast path and one
-// without, and the results must be identical (records compared with ===,
-// floats with Object.is, statuses and the inexact flag exactly).
+// without, and the results must be identical (records by their BigInt
+// parts, independently of the bridge's equal(), floats with Object.is,
+// statuses and the inexact flag exactly).
 //
 // A total operation shares its fast path with the checked one (add and
 // addTotal both use fast.add), so the fast path answers one exactly when it
@@ -68,7 +69,9 @@ function value() {
 	}
 }
 
-const same = (x, y) => Object.is(x.ok, y.ok) && x.err === y.err && x.inexact === y.inexact
+const partsEqual = (a, b) => { const p = SLOW.parts(a), q = SLOW.parts(b); return p.n === q.n && p.d === q.d && p.e === q.e && p.negative === q.negative; };
+const okSame = (a, b) => (typeof a === "object" && typeof b === "object" ? partsEqual(a, b) : Object.is(a, b));
+const same = (x, y) => okSame(x.ok, y.ok) && x.err === y.err && x.inexact === y.inexact
 	&& Object.keys(x).length === Object.keys(y).length;
 const fastBy = {}, calls = {};
 let failures = 0, cases = 0, sampled = 0;
@@ -82,7 +85,7 @@ function run(op, args) {
 	if (!same(x, y)) {
 		failures++;
 		if (failures <= 10) {
-			const show = (a) => (typeof a === "string" ? JSON.stringify(FAST.parts(a), (k, v) => (typeof v === "bigint" ? `${v}` : v)) : String(a));
+			const show = (a) => (typeof a === "object" ? JSON.stringify(FAST.parts(a), (k, v) => (typeof v === "bigint" ? `${v}` : v)) : String(a));
 			console.log(`FAIL ${op}(${args.map(show).join(", ")}): fast ${JSON.stringify(x)}, module ${JSON.stringify(y)}`);
 		}
 	}

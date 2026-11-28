@@ -81,19 +81,31 @@ shipped:
 
 - `exact-bridge.mjs`, the kernel bridge over the module;
 - `fast.mjs`, its JavaScript fast path;
-- `test.mjs`, 48 checks against BigInt arithmetic
+- `test.mjs`, 79 checks against BigInt arithmetic
   (`node test.mjs pdea.wasm 8`, `EXACT_FAST_PATH=0` to bypass the fast
   path);
 - `differential.mjs`, which runs every operation with and without the fast
   path over the same module and requires identical results
-  (`node differential.mjs pdea.wasm [pairs] [seed]`).
+  (`node differential.mjs pdea.wasm [pairs] [seed]`);
+- `rounding-sim.mjs`, which compares rounding targets on game-like loops
+  (`node rounding-sim.mjs exact128-e8.wasm [steps]`).
 
-- **Representation.** A value is its canonical 40-byte record held in a
-  20-character JS string, one UTF-16 code unit per 16-bit word, so Elm's
-  `==` (`===` underneath) compares numbers. The 40-character form (one
-  byte per character) cost about 350 ns of copying per add on top of the
-  module's own 262 ns; 20 characters cost about 180 ns (c9b15b3; about
-  170 ns at fe70508).
+- **Representation: raw binary** (owner, 2026-11-28 12:00: "we should
+  absolutely not store these as strings, but as raw binary values"). A
+  value is a plain object of ten signed 32-bit words in the record's
+  order: n0 to n3, d0 to d3, the exponent and the sign. Copying it in or out
+  of the module is ten word moves, and the fast path reads n and d from two
+  words each. Records are canonical, so equal numbers have equal words;
+  Elm's generic `==` compares the fields, and the bridge's `equal`
+  compares the ten words directly. The strings tried first (40 characters,
+  then 20) cost 180 to 350 ns of copying per operation on the module path
+  and about 100 ns of decoding and encoding on the fast path.
+- **Equality.** `equal` takes 5 ns; Elm's generic `==` takes 89 ns on two
+  equal values, since it walks all ten fields, and 17 ns when the first
+  word differs (a 20-character string `===` took 9 ns). A built-in Exact
+  (phase B) should therefore compile `==` to the kernel's `equal`; an
+  opaque phase A type gets the generic one. `test.mjs` checks both on
+  pairs that differ in exactly one of the ten words.
 - **Fast path.** When both operands' numerators and denominators are safe
   integers (below 2^53) and the exact result fits the profile, the bridge
   computes it in JavaScript and does not call the module. It covers add,
@@ -118,7 +130,13 @@ shipped:
   exponents on purpose, the fast path answered 48% of adds and subtracts,
   60 to 65% of multiplications and divisions, 84% of comparisons and 98%
   of fromFraction calls. Values such as 0.1, 1.25, 1/3 and small integers
-  always take it.
+  always take it. After the switch to raw binary the differential found no
+  difference in 224,401 (e8, seed 6) and 224,836 (e12, seed 7) cases, and
+  twelve broken bridges were each caught: the nine above, a lost sign when
+  building a value, two words swapped when copying out of the module, and
+  an `equal` that skips a word. The last two are shared by both bridges, so
+  `test.mjs` catches them, not the differential, which compares results
+  through their BigInt parts so that it does not rely on `equal`.
 - **Cost now (node 24, exact128-e8).** An add of 1.25 and 0.5 takes 177 ns
   on the fast path, 439 ns through the module, and 262 ns for the module
   call alone; 0.1 + 0.3 takes 206 ns and 0.1 * 0.3 266 ns on the fast path.
@@ -132,12 +150,14 @@ shipped:
   than the module: both are dominated by the string representation, about
   100 ns of decoding and encoding per operation on the fast path and
   about 170 ns of copying on the module path.
-- **No verdict on cost yet** (owner, 2026-11-28). Remaining candidates:
-  a representation that needs no decoding, such as an object of numbers
-  (BigInt only for wide parts), whose fields Elm's `==` compares
-  structurally, which would bring small operations near the 19 ns of the
-  arithmetic but make equality slower (a design choice for the owner).
-  pdea's 64-bit fast paths are done (fe70508).
+- **Cost with raw binary (fe70508, node 24, exact128-e8).** On the fast
+  path an add of 1.25 and 0.5 takes 58 ns, a multiply 53 ns and a
+  comparison 43 ns; 0.1 + 0.3 takes 73 ns and 0.1 * 0.3 99 ns. Through the
+  module the add takes 184 ns, of which the module call is 91 ns; an add
+  with a 61-bit numerator takes about 315 ns.
+- **No verdict on cost yet** (owner, 2026-11-28). These are small values.
+  Values that have been rounded usually fill the record and miss the fast
+  path; see the rounding target below.
 - **The module's rounding is still slow, though bounded now.** At c9b15b3
   a total operation whose result must be rounded took about 140 ms on
   exact128-e8 (693 plus a value near 2^-92) and up to 17.6 s on
@@ -147,6 +167,8 @@ shipped:
   against e12's MIN, with the same records as before. That is still
   several frames at 60 frames per second. The fast path does not help
   here, since it only answers exact results.
+- **Conformance.** Both profiles pass all 79 checks with and without the
+  fast path.
 - **Bypass switch.** `load(bytes, { fastPath: false })` in the prototype,
   `EXACT_FAST_PATH=0` for the tests. A compiled program has no
   environment, so phase A will read a flag once at startup (assumed: a
@@ -157,5 +179,57 @@ shipped:
   asynchronous step before `init`) stays open: pdea says it is past what
   browsers compile synchronously on the main thread, which still needs
   checking against current browsers.
-- **Conformance.** Both profiles pass all 48 checks with and without the
-  fast path.
+## Rounding target (owner question, 2026-11-28 11:56)
+
+The owner asked whether total operations could round to the closest value
+whose numerator and denominator both stay within the fast path's limit
+(below 2^53), at a small cost in accuracy, so rounded values keep taking
+the fast path.
+
+**Where the time goes on a real loop.** Multiplying by 0.98 (49/50, as
+damping does) through the bridge at pdea fe70508: steps 1 to 9 take the
+fast path, step 10 is exact but too wide for it, and from step 11 nearly
+every step must round. Each rounding took about 85 ms in node. The
+rounded values fill the record (for example an 86-bit numerator over a
+22-bit denominator), as the owner's side agent predicted.
+
+**Simulation** (`rounding-sim.mjs`, 40 steps of damping, and of a velocity
+and position integration with dt = 1/60). Targets: "full" is today's
+(round only when the 128-bit layout overflows, to the closest value it
+holds); "boxW" rounds at the same moments but to the closest value with
+numerator and denominator below 2^53; "box" keeps every value below 2^53,
+rounding any wider result.
+
+| Loop | Target | Fast path | Exact, wide | Rounded | Error per rounding (mean) | Final error |
+|---|---|---|---|---|---|---|
+| damping | full | 9 | 3 | 28 | 2^-115.5 | 2^-113 |
+| damping | boxW | 10 | 4 | 26 | 2^-105.8 | 2^-106 |
+| damping | box | 10 | 0 | 30 | 2^-105.9 | 2^-108 |
+| integration | full | 26 | 18 | 76 | 2^-114.8 | 2^-114, 2^-112 |
+| integration | boxW | 32 | 25 | 63 | 2^-106.4 | 2^-103, 2^-101 |
+| integration | box | 35 | 0 | 85 | 2^-106.1 | 2^-103, 2^-101 |
+
+Float64 ends at about 2^-50.5 on damping and 2^-51 on integration.
+
+**What this shows.**
+- Rounding to the 53-bit box costs about 9 bits per rounding: the error
+  grows from about 2^-115 to 2^-106. That is still about 2^53 times
+  smaller than Float's.
+- It barely raises how often the fast path answers. After a rounding,
+  the next multiply is usually exact but a few bits wider than 53, so it
+  goes to the module (about 0.3 µs), and the step after that rounds again.
+- What decides the speed of such loops is the cost of rounding: 85 ms
+  in the module today. A box-bounded closest value is one continued-fraction
+  walk over a few exponents. A BigInt version in plain JavaScript takes
+  6.4 µs, and a Rust version on 128-bit words should take well under a
+  microsecond. Today's full target also reduces to convergents and
+  semiconvergents under a size constraint, so it can likely be made about
+  as fast. pdea's current search spends about 0.4 ms on each of about 200
+  candidates.
+
+**Recommendation.** Keep the full target for now and ask pdea to bring
+rounding down to microseconds. Adopt the box (boxW, which keeps results
+exact whenever they fit) only if full rounding cannot get there, since the
+box gives up 9 bits per rounding for little gain in fast-path coverage.
+Either target is a policy, so the module and any JavaScript rounding must
+implement the same one, checked by the differential test.

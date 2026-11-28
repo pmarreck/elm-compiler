@@ -26,17 +26,36 @@ check("profile", prof.exponentBits === expBits && prof.word === 128 && prof.exp 
 	&& prof.expMin === -(1 << (expBits - 1)) && prof.expMax === (1 << (expBits - 1)) - 1, JSON.stringify(prof));
 const L = BigInt(payload + 2);
 
-// Exactness and canonical equality (Elm's == is ===).
+// Exactness and canonical equality: E.equal compares the record's words, as
+// a kernel == would; elmEq is Elm's generic structural == on the same values.
+const eq = E.equal;
+const elmEq = (x, y) => { if (x === y) return true; for (const k in x) if (x[k] !== y[k]) return false; return true; };
 const s = (t) => ok(E.fromString(t), `fromString ${t}`);
 const zero = ok(E.fromInt(0), "zero"), one = ok(E.fromInt(1), "one");
 const third = ok(E.fromFraction(1, 3), "1/3");
-check("0.1 + 0.2 == 0.3", ok(E.add(s("0.1"), s("0.2")), "add") === s("0.3"));
-check("1/3 * 3 == 1", ok(E.mul(third, ok(E.fromInt(3), "3")), "mul") === one);
-check("2/6 == 1/3", ok(E.fromFraction(2, 6), "2/6") === third);
-check("-1/-3 == 1/3", ok(E.fromFraction(-1, -3), "-1/-3") === third);
-check("1/-3 == negate 1/3", ok(E.fromFraction(1, -3), "1/-3") === E.negate(third));
-check("negate 0 == 0", E.negate(zero) === zero && ok(E.fromFraction(0, -5), "0/-5") === zero);
-check("abs (negate 1/3) == 1/3", E.abs(E.negate(third)) === third);
+const sum = ok(E.add(s("0.1"), s("0.2")), "add");
+check("0.1 + 0.2 == 0.3", eq(sum, s("0.3")) && elmEq(sum, s("0.3")));
+check("0.1 + 0.2 /= 0.4 under both equalities", !eq(sum, s("0.4")) && !elmEq(sum, s("0.4")));
+check("1/3 * 3 == 1", eq(ok(E.mul(third, ok(E.fromInt(3), "3")), "mul"), one));
+check("2/6 == 1/3", eq(ok(E.fromFraction(2, 6), "2/6"), third));
+check("-1/-3 == 1/3", eq(ok(E.fromFraction(-1, -3), "-1/-3"), third));
+check("1/-3 == negate 1/3", eq(ok(E.fromFraction(1, -3), "1/-3"), E.negate(third)));
+check("negate 0 == 0", eq(E.negate(zero), zero) && eq(ok(E.fromFraction(0, -5), "0/-5"), zero));
+check("abs (negate 1/3) == 1/3", eq(E.abs(E.negate(third)), third));
+// Pairs of canonical values that differ in exactly one of the ten words.
+const one1 = (neg, n, d, e) => ok(E.fromParts(neg, n, d, e), `${n}/${d}`);
+const base = one1(false, 1n, 1n, 0);
+const words = { n0: one1(false, 3n, 1n, 0), e: one1(false, 1n, 1n, 1), s: one1(true, 1n, 1n, 0), d0: one1(false, 1n, 3n, 0) };
+for (const [i, w] of ["1", "2", "3"].entries()) {
+	words[`n${w}`] = one1(false, 1n + (1n << BigInt(32 * (i + 1))), 1n, 0);
+	words[`d${w}`] = one1(false, 1n, 1n + (1n << BigInt(32 * (i + 1))), 0);
+}
+for (const [w, v] of Object.entries(words)) {
+	const differs = Object.keys(v).filter((k) => v[k] !== base[k]);
+	check(`differs only in ${w}`, differs.length === 1 && differs[0] === w, differs.join(","));
+	check(`unequal when only ${w} differs`, !eq(v, base) && !eq(base, v) && !elmEq(v, base));
+	check(`equal to a rebuilt copy (${w})`, eq(v, { ...v }) && elmEq(v, { ...v }));
+}
 check("value 1/3", eqRat(value(third), [1n, 3n]));
 check("value 0.1", eqRat(value(s("0.1")), [1n, 10n]));
 check("value -12.5e3", eqRat(value(s("-12.5e3")), [-12500n, 1n]));
@@ -49,16 +68,16 @@ check("MAX value", eqRat(value(MAX), [maxN << BigInt(prof.expMax), 1n]));
 check("above MAX does not fit", E.fromParts(false, maxN + 2n, 1n, prof.expMax).err === STATUS.DOES_NOT_FIT);
 check("MAX + MAX checked", E.add(MAX, MAX).err === STATUS.DOES_NOT_FIT);
 let r = E.addTotal(MAX, MAX);
-check("MAX + MAX total saturates", r.ok === MAX && r.inexact === true);
+check("MAX + MAX total saturates", eq(r.ok, MAX) && r.inexact === true);
 r = E.mulTotal(MAX, ok(E.fromInt(-2), "-2"));
-check("MAX * -2 total is -MAX", r.ok === E.negate(MAX) && r.inexact === true);
+check("MAX * -2 total is -MAX", eq(r.ok, E.negate(MAX)) && r.inexact === true);
 check("MIN * MIN checked", E.mul(MIN, MIN).err === STATUS.DOES_NOT_FIT);
 r = E.mulTotal(MIN, MIN);
-check("MIN * MIN total is MIN", r.ok === MIN && r.inexact === true);
+check("MIN * MIN total is MIN", eq(r.ok, MIN) && r.inexact === true);
 r = E.mulTotal(E.negate(MIN), MIN);
-check("-MIN * MIN total is -MIN", r.ok === E.negate(MIN) && r.inexact === true);
+check("-MIN * MIN total is -MIN", eq(r.ok, E.negate(MIN)) && r.inexact === true);
 r = E.addTotal(one, one);
-check("exact total has no inexact flag", r.ok === ok(E.fromInt(2), "2") && r.inexact === undefined);
+check("exact total has no inexact flag", eq(r.ok, ok(E.fromInt(2), "2")) && r.inexact === undefined);
 
 // In-range rounding: 1e-23 * 1e-24 needs denominator 5^47 (110 bits).
 const tiny = [1n, 10n ** 47n];
@@ -70,7 +89,7 @@ if (check("1e-47 total is inexact", r.ok !== undefined && r.inexact === true), r
 	const err = n * tiny[1] - d; const absErr = err < 0n ? -err : err;
 	check("1e-47 total is close", absErr * (1n << 60n) < d, `got ${n}/${d}`);
 	const p = E.parts(r.ok);
-	check("rounded result is canonical", ok(E.fromParts(p.negative, p.n, p.d, p.e), "reparse") === r.ok);
+	check("rounded result is canonical", eq(ok(E.fromParts(p.negative, p.n, p.d, p.e), "reparse"), r.ok));
 }
 
 // Division, comparison.
@@ -87,7 +106,7 @@ check("fromFloat 0.1 is the double's exact value", eqRat(value(f01), [3602879701
 check("toFloat round trip", ok(E.toFloat(f01), "toFloat") === 0.1);
 check("toFloat 1/3", ok(E.toFloat(third), "toFloat") === 1 / 3);
 check("NaN invalid", E.fromFloat(NaN).err === STATUS.INVALID && E.fromFloat(Infinity).err === STATUS.INVALID);
-check("-0 is zero", ok(E.fromFloat(-0), "-0") === zero);
+check("-0 is zero", eq(ok(E.fromFloat(-0), "-0"), zero));
 const sub = E.fromFloat(5e-324), norm = E.fromFloat(2.2250738585072014e-308);
 if (expBits === 8) check("subnormal and smallest normal do not fit e8", sub.err === STATUS.DOES_NOT_FIT && norm.err === STATUS.DOES_NOT_FIT);
 else check("subnormal and smallest normal fit e12", eqRat(value(sub.ok), [1n, 1n << 1074n]) && eqRat(value(norm.ok), [1n, 1n << 1022n]));
@@ -99,7 +118,7 @@ check("toString -1.5", ok(E.toString(s("-1.5")), "toString") === "-1.5", E.toStr
 for (const bad of [".5", "5.", "1e", " 1", "0x10", "1/3"]) check(`reject ${JSON.stringify(bad)}`, E.fromString(bad).err === STATUS.INVALID);
 check("text over 256 bytes", E.fromString("1".repeat(257)).err === STATUS.TOO_LONG);
 const maxText = E.toString(MAX);
-check("toString MAX round-trips when it fits", maxText.err !== undefined || expBits !== 8 || E.fromString(maxText.ok).ok === MAX, JSON.stringify(maxText));
+check("toString MAX round-trips when it fits", maxText.err !== undefined || expBits !== 8 || eq(E.fromString(maxText.ok).ok, MAX), JSON.stringify(maxText));
 
 // Cost of one small add through the bridge (records copied in and out).
 const a = s("1.25"), b = s("0.5");

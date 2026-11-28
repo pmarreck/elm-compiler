@@ -1,9 +1,13 @@
 // Prototype of the Elm kernel bridge over the pdea WASM ABI version 2.
 //
-// A value is the canonical 40-byte record held as a 20-character string, one
-// UTF-16 code unit per little-endian 16-bit word, so JavaScript === and
-// Elm's == compare numbers. Units 0-7 hold n, 8-15 d, 16-17 the exponent and
-// 18-19 the sign. Results are { ok: value } or { err: status, inexact? }.
+// A value is the canonical 40-byte record as raw binary: a plain object of
+// ten 32-bit words in the record's order, n0-n3 (n, low word first), d0-d3,
+// e (the exponent) and s (the sign), each held as a signed 32-bit integer.
+// Records are canonical, so equal numbers have equal words: Elm's generic ==
+// compares them field by field, and equal() compares the ten words directly.
+// Copying a value in or out of the module is ten word moves. (A string of 40
+// or 20 characters, tried first, needed per-character decoding and encoding.)
+// Results are { ok: value } or { err: status, inexact? }.
 //
 // Fast path (fast.mjs): when both operands' numerators and denominators are
 // safe integers and the exact result fits, the bridge computes it in
@@ -12,32 +16,29 @@
 
 import * as F from "./fast.mjs";
 
-const TEXT = 0, A = 256, B = 296, OUT = 336, UNITS = 20;
+const TEXT = 0, A = 256, B = 296, OUT = 336;
 export const STATUS = { OK: 0, DIV0: 1, DOES_NOT_FIT: 2, INVALID: 3, INEXACT: 4, INTERNAL: 5, TOO_LONG: 6 };
 
-const TWO16 = 65536, TWO32 = 4294967296, TWO48 = 281474976710656;
+const TWO32 = 4294967296;
 
-// The record of canonical parts with safe n and d.
+// The record of canonical parts with safe n and d. n | 0 is n mod 2^32 as
+// a signed word; the high word is below 2^21.
 function encode(p) {
-	const n = p.n, d = p.d, nl = n >>> 0, nh = Math.floor(n / TWO32), dl = d >>> 0, dh = Math.floor(d / TWO32);
-	return String.fromCharCode(
-		nl & 0xffff, nl >>> 16, nh & 0xffff, nh >>> 16, 0, 0, 0, 0,
-		dl & 0xffff, dl >>> 16, dh & 0xffff, dh >>> 16, 0, 0, 0, 0,
-		p.e & 0xffff, (p.e >>> 16) & 0xffff, p.neg ? 1 : 0, 0);
+	const n = p.n, d = p.d;
+	return { n0: n | 0, n1: Math.floor(n / TWO32), n2: 0, n3: 0, d0: d | 0, d1: Math.floor(d / TWO32), d2: 0, d3: 0, e: p.e, s: p.neg ? 1 : 0 };
 }
 
-// Parts of a record whose n and d are safe integers, otherwise null.
+// Parts of a record whose n and d are safe integers (high words zero and
+// the second word below 2^21), otherwise null.
 function decode(v) {
-	const n3 = v.charCodeAt(3), d3 = v.charCodeAt(11);
-	if ((n3 | d3) > 0x1f) return null;
-	if ((v.charCodeAt(4) | v.charCodeAt(5) | v.charCodeAt(6) | v.charCodeAt(7)
-		| v.charCodeAt(12) | v.charCodeAt(13) | v.charCodeAt(14) | v.charCodeAt(15)) !== 0) return null;
-	return {
-		neg: v.charCodeAt(18) === 1,
-		n: v.charCodeAt(0) + v.charCodeAt(1) * TWO16 + v.charCodeAt(2) * TWO32 + n3 * TWO48,
-		d: v.charCodeAt(8) + v.charCodeAt(9) * TWO16 + v.charCodeAt(10) * TWO32 + d3 * TWO48,
-		e: v.charCodeAt(16) | (v.charCodeAt(17) << 16),
-	};
+	if ((v.n2 | v.n3 | v.d2 | v.d3) !== 0 || (v.n1 >>> 21) !== 0 || (v.d1 >>> 21) !== 0) return null;
+	return { neg: v.s === 1, n: (v.n0 >>> 0) + v.n1 * TWO32, d: (v.d0 >>> 0) + v.d1 * TWO32, e: v.e };
+}
+
+// What a kernel == for Exact compares: the ten words.
+export function equal(a, b) {
+	return a !== undefined && b !== undefined && a.n0 === b.n0 && a.n1 === b.n1 && a.n2 === b.n2 && a.n3 === b.n3
+		&& a.d0 === b.d0 && a.d1 === b.d1 && a.d2 === b.d2 && a.d3 === b.d3 && a.e === b.e && a.s === b.s;
 }
 
 export function load(bytes, options = {}) {
@@ -49,15 +50,15 @@ export function load(bytes, options = {}) {
 		if (typeof x[k] !== "function" || x[k]() !== v) throw new Error(`pdea module: ${k} is not ${v}`);
 	}
 	const base = x.pdea_scratch();
-	if (base % 2 !== 0) throw new Error("pdea module: scratch is not 2-byte aligned");
+	if (base % 4 !== 0) throw new Error("pdea module: scratch is not 4-byte aligned");
 	// Views are cached and rebuilt only when memory grows (growth detaches
 	// the old buffer); building them per call tripled the cost of an add.
-	let buf = null, u8 = null, u16 = null, dv = null;
+	let buf = null, u8 = null, i32 = null, dv = null;
 	const refresh = () => {
 		if (x.memory.buffer !== buf) {
 			buf = x.memory.buffer;
 			u8 = new Uint8Array(buf, base, 376);
-			u16 = new Uint16Array(buf, base, 188);
+			i32 = new Int32Array(buf, base, 94);
 			dv = new DataView(buf, base, 376);
 		}
 	};
@@ -65,14 +66,15 @@ export function load(bytes, options = {}) {
 
 	const put = (off, v) => {
 		refresh();
-		const k = off >> 1;
-		for (let i = 0; i < UNITS; i++) u16[k + i] = v.charCodeAt(i);
+		const m = i32, k = off >> 2;
+		m[k] = v.n0; m[k + 1] = v.n1; m[k + 2] = v.n2; m[k + 3] = v.n3;
+		m[k + 4] = v.d0; m[k + 5] = v.d1; m[k + 6] = v.d2; m[k + 7] = v.d3;
+		m[k + 8] = v.e; m[k + 9] = v.s;
 	};
 	const get = (off) => {
 		refresh();
-		const m = u16, k = off >> 1;
-		return String.fromCharCode(m[k], m[k + 1], m[k + 2], m[k + 3], m[k + 4], m[k + 5], m[k + 6], m[k + 7], m[k + 8], m[k + 9],
-			m[k + 10], m[k + 11], m[k + 12], m[k + 13], m[k + 14], m[k + 15], m[k + 16], m[k + 17], m[k + 18], m[k + 19]);
+		const m = i32, k = off >> 2;
+		return { n0: m[k], n1: m[k + 1], n2: m[k + 2], n3: m[k + 3], d0: m[k + 4], d1: m[k + 5], d2: m[k + 6], d3: m[k + 7], e: m[k + 8], s: m[k + 9] };
 	};
 	const result = (status) =>
 		status === STATUS.OK ? { ok: get(OUT) }
@@ -172,14 +174,20 @@ export function load(bytes, options = {}) {
 			});
 		},
 		// negate and abs stay in the kernel. A canonical nonzero n is odd, so
-		// unit 0 is zero only for zero, which keeps sign 0.
-		negate: (v) => (v.charCodeAt(0) === 0 ? v : v.slice(0, 18) + String.fromCharCode(v.charCodeAt(18) ^ 1) + v.slice(19)),
-		abs: (v) => (v.charCodeAt(18) === 0 ? v : v.slice(0, 18) + "\0" + v.slice(19)),
+		// n0 is zero only for zero, which keeps sign 0.
+		negate: (v) => (v.n0 === 0 ? v
+			: { n0: v.n0, n1: v.n1, n2: v.n2, n3: v.n3, d0: v.d0, d1: v.d1, d2: v.d2, d3: v.d3, e: v.e, s: v.s ^ 1 }),
+		abs: (v) => (v.s === 0 ? v
+			: { n0: v.n0, n1: v.n1, n2: v.n2, n3: v.n3, d0: v.d0, d1: v.d1, d2: v.d2, d3: v.d3, e: v.e, s: 0 }),
+		equal,
 		// The record as BigInt parts, for tests.
 		parts(v) {
-			const w = (i) => BigInt(v.charCodeAt(i));
-			const big = (o) => { let r = 0n; for (let i = 7; i >= 0; i--) r = (r << 16n) | w(o + i); return r; };
-			return { n: big(0), d: big(8), e: v.charCodeAt(16) | (v.charCodeAt(17) << 16), negative: v.charCodeAt(18) === 1 };
+			const w = (x) => BigInt(x >>> 0);
+			return {
+				n: w(v.n0) | (w(v.n1) << 32n) | (w(v.n2) << 64n) | (w(v.n3) << 96n),
+				d: w(v.d0) | (w(v.d1) << 32n) | (w(v.d2) << 64n) | (w(v.d3) << 96n),
+				e: v.e, negative: v.s === 1,
+			};
 		},
 		selftest: () => x.pdea_selftest(),
 		moduleBytes: bytes.length,
