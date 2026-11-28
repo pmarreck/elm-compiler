@@ -16,8 +16,10 @@ literals and operators do not change. Nothing here is built yet.
   installed like a published package.
 - Elm's generated JavaScript initializes synchronously (`Elm.Main.init`
   returns the app at once), while browsers may refuse to compile a WASM
-  module synchronously on the main thread above a small size (Chrome has
-  enforced a 4 KB limit; to verify against current browsers).
+  module synchronously on the main thread above a small size (Chrome once
+  enforced a 4 KB limit). Measured on 2026-11-28: headless Chromium 158 and
+  Firefox 160 compile and instantiate the 116.5 KB module synchronously on
+  the main thread (see Browsers below). Safari is untested.
 
 ## Proposal
 
@@ -43,7 +45,9 @@ literals and operators do not change. Nothing here is built yet.
    changes. If not, programs that use Exact need one asynchronous step
    before `init`; the generated code would expose a promise to await, and
    only those programs would change. This is the main open question and
-   depends on the module size pdea reports.
+   depends on the module size pdea reports. Current Chromium and Firefox
+   compile the 116.5 KB module synchronously (Browsers, below); Safari is
+   the remaining unknown.
 5. **API (checked, phase A):** `fromString`, `fromInt`, `fromFraction`,
    `fromFloat`, `toString`, `toFloat`, `add`, `sub`, `mul`, `div`,
    `compare`, `negate`, `abs`, with an `Error` type (`DivisionByZero`,
@@ -90,6 +94,9 @@ shipped:
 - `differential.mjs`, which runs every operation with and without the fast
   path over the same module and requires identical results
   (`node differential.mjs pdea.wasm [pairs] [seed]`);
+- `bench.mjs`, checked timings of the bridge and of compiling the module
+  (`node bench.mjs pdea.wasm`), and `browser.mjs`, which runs it in a
+  headless browser (`node browser.mjs pdea.wasm chromium|firefox`);
 - `rounding-sim.mjs`, which compares rounding targets on game-like loops
   (`node rounding-sim.mjs exact128-e8.wasm [steps]`).
 
@@ -187,11 +194,44 @@ shipped:
   three conventions (toward zero, Euclidean, and Elm's `modBy`). None
   rounds. Phase A's API does not include them yet; whether it should is
   the owner's call, and the bridge would need tests for them first.
+- **Browsers (pdea e4ce7e5, exact128-e8, 2026-11-28).** `bench.mjs` runs
+  the same checks and timings in node and, through `browser.mjs`, on the
+  main thread of headless Chromium 158 and Firefox 160, cross-origin
+  isolated for the finest timers. Neither browser refused to compile or
+  instantiate the 116.5 KB module synchronously, and the bridge's
+  synchronous `load` worked in both. Each compile gets bytes the engine
+  has not seen (a unique custom section), so no cache answers it. A
+  synchronous compile took about 1 ms in Chromium (11.6 ms in one run)
+  and 3 to 23 ms in Firefox; an asynchronous one about 1 ms and 2.5 ms.
+  Medians, as ranges over runs: Chromium four, Firefox three, node one;
+  the Float and `equal` rows were kept from two Chromium runs and one
+  Firefox run.
+
+  | Operation | node 24 | Chromium 158 | Firefox 160 |
+  |---|---|---|---|
+  | Float add (baseline) | 6.7 ns | 7.3 to 9.1 ns | 5.3 ns |
+  | 1.25 + 0.5, fast path | 57 ns | 42 to 46 ns | 91 to 97 ns |
+  | 1.25 + 0.5, through the module | 181 ns | 159 to 167 ns | 214 to 218 ns |
+  | 1.25 * 0.5, fast path | 46 ns | 22 to 25 ns | 82 to 97 ns |
+  | compare 1.25 0.5, fast path | 39 ns | 34 to 37 ns | 62 ns |
+  | 0.1 + 0.3, fast path | 51 ns | 43 to 46 ns | 135 to 176 ns |
+  | 0.1 + 0.3, through the module | 186 ns | 164 to 176 ns | 228 to 237 ns |
+  | `equal` | 5.2 ns | 4.9 to 5.0 ns | 20 ns |
+  | wide + 0.5 (61-bit numerator), module | 313 ns | 290 to 295 ns | 345 to 351 ns |
+  | sub A B, total, rounds | 14.6 ms | 13.9 to 14.2 ms | 17.0 to 17.2 ms |
+
+  The Float row includes the harness's own cost per call (a closure call
+  and two typed-array reads), which every row pays. Firefox runs the
+  JavaScript fast path about twice as slowly as V8, and 0.1 + 0.3 there
+  gains little over the module; that is a place to look in the
+  optimization pass. These time the bridge called from JavaScript;
+  compiled Elm adds its own call overhead, to measure once phase A exists.
 - **Size.** About 97 KB for either profile at fe70508 (116 KB at
-  c9b15b3, 116.5 KB at e4ce7e5 with the new exports), so question 3 above (an
-  asynchronous step before `init`) stays open: pdea says it is past what
-  browsers compile synchronously on the main thread, which still needs
-  checking against current browsers.
+  c9b15b3, 116.5 KB at e4ce7e5 with the new exports; 42,441 bytes with
+  `gzip -9`). Question 3 above (an asynchronous step before `init`) is
+  less pressing: pdea's note that the module is past what browsers
+  compile synchronously on the main thread does not hold for current
+  Chromium and Firefox. Safari remains to check.
 ## Rounding target (owner question, 2026-11-28 11:56)
 
 The owner asked whether total operations could round to the closest value

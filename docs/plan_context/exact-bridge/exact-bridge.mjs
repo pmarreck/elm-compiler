@@ -41,10 +41,19 @@ export function equal(a, b) {
 		&& a.d0 === b.d0 && a.d1 === b.d1 && a.d2 === b.d2 && a.d3 === b.d3 && a.e === b.e && a.s === b.s;
 }
 
+// Compiles and instantiates asynchronously, as a browser's main thread may
+// require for a module of this size, then loads as below.
+export async function loadAsync(bytes, options = {}) {
+	const { instance } = await WebAssembly.instantiate(bytes, {});
+	return load(bytes, { ...options, instance });
+}
+
+// options.instance: an instance of the module made from bytes, instead of
+// compiling and instantiating synchronously here.
 export function load(bytes, options = {}) {
 	const fast = options.fastPath ?? true;
 	if (new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) throw new Error("the bridge needs a little-endian host");
-	const x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports;
+	const x = (options.instance ?? new WebAssembly.Instance(new WebAssembly.Module(bytes), {})).exports;
 	const need = { pdea_abi_version: 2, pdea_record_len: 40, pdea_text_cap: 256, pdea_scratch_len: 376 };
 	for (const [k, v] of Object.entries(need)) {
 		if (typeof x[k] !== "function" || x[k]() !== v) throw new Error(`pdea module: ${k} is not ${v}`);
