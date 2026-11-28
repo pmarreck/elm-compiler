@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Benchmark adapter for performance-profile (protocol
+# performance-measurement/v1): compiles a workload at each size several times
+# and prints one JSON object with the samples.
+#
+# Usage: tests/perf/adapter CASE SIZES SEED
+#
+#   CASE   gen-*: a generated module (tests/perf/generate) with SIZE
+#          functions, compiled with warm package artifacts.
+#          reactor-*: the reactor's front end and its 14 pinned packages,
+#          from a package cache with nothing compiled (SIZE must be 14).
+#   SIZES  comma-separated sizes, in order.
+#   SEED   unused; the workloads are deterministic.
+#
+# Environment: ELM, the compiler under test; ELM_HOME, the pinned packages
+# (`nix develop` provides them); PERFORMANCE_CORES, set by the runner, which
+# also pins the CPUs; PERF_SAMPLES, samples per size (default 5, at least 3).
+#
+# Measurements come from the GHC runtime's statistics (+RTS -t
+# --machine-readable): wall_ns is total_wall_seconds, the runtime's elapsed
+# time from its start to its exit (monotonic clock); cpu_ns is
+# total_cpu_seconds; total_bytes is "bytes allocated"; peak_bytes is
+# "max_bytes_used", the largest live heap after a major collection. Process
+# startup before the runtime starts is not included.
+#
+# The work oracle: every compile must succeed, and its JavaScript must define
+# every generated function (gen) or every entry module's main (reactor).
+# A compiler that skipped work fails it; tests/perf/check proves that with a
+# stub compiler. Each compile runs with a heap cap, so a runaway compiler
+# fails its own sample instead of exhausting the machine's memory.
+set -euo pipefail
+
+case_name="${1:?usage: adapter CASE SIZES SEED}"
+sizes="${2:?usage: adapter CASE SIZES SEED}"
+elm="${ELM:?set ELM to the compiler under test}"
+: "${ELM_HOME:?set ELM_HOME to the pinned packages}"
+cores="${PERFORMANCE_CORES:-1}"
+samples="${PERF_SAMPLES:-5}"
+heap=16g
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+version="$("$elm" --version)"
+work="$(mktemp -d)"
+trap 'rm -r -- "$work"' EXIT
+
+[ "$samples" -ge 3 ] || { echo "adapter: PERF_SAMPLES must be at least 3" >&2; exit 2; }
+[ -d "$ELM_HOME/$version/packages" ] || { echo "adapter: no packages in $ELM_HOME/$version/packages" >&2; exit 2; }
+
+# A private package cache without compiled artifacts, so runs never touch the
+# caller's cache and every run starts from the same state.
+cold_home() {
+	mkdir -p "$1"
+	tar -C "$ELM_HOME" -chf - --exclude='artifacts*.dat' "$version/packages" | tar -xf - -C "$1"
+	chmod -R u+w "$1"
+}
+
+# compile HOME DIR OUTPUT STATS FILES...: one measured compile.
+compile() {
+	local home="$1" dir="$2" output="$3" stats="$4"
+	shift 4
+	(cd "$dir" && ELM_HOME="$home" "$elm" make "$@" --output="$output" \
+		+RTS -N"$cores" -M"$heap" -t"$stats" --machine-readable -RTS >/dev/null 2>"$dir/stderr")
+}
+
+stat() { sed -n "s/.*(\"$2\", \"\\([0-9.]*\\)\").*/\\1/p" "$1"; }
+seconds_ns() { awk -v s="$1" 'BEGIN { printf "%.0f", s * 1000000000 }'; }
+
+correct=true
+fail() {
+	echo "adapter: $*" >&2
+	correct=false
+}
+
+# One project per sample, so each compile builds the project from nothing.
+project_gen() {
+	local dir="$1" size="$2"
+	mkdir -p "$dir/src"
+	cp "$root/tests/compile/elm.json" "$dir/elm.json"
+	chmod u+w "$dir/elm.json"
+	sed -i 's/"cases"/"src"/' "$dir/elm.json"
+	cp "$work/gen-$size.elm" "$dir/src/Gen.elm"
+}
+
+project_reactor() {
+	local dir="$1"
+	mkdir -p "$dir"
+	cp -r "$root/reactor/src" "$root/reactor/elm.json" "$dir/"
+	chmod -R u+w "$dir"
+}
+
+oracle_gen() {
+	local out="$1" size="$2" found
+	found="$(grep -c -E '^var \$author\$project\$Gen\$f[0-9]+ = ' "$out" || true)"
+	[ "$found" = "$size" ] || { fail "the output defines $found of $size generated functions"; return 1; }
+}
+
+oracle_reactor() {
+	local out="$1" m
+	for m in Deps Errors Index NotFound; do
+		grep -q -E "^var \\\$author\\\$project\\\$$m\\\$main = " "$out" || { fail "the output has no main for $m"; return 1; }
+	done
+}
+
+rows=""
+IFS=, read -r -a size_list <<<"$sizes"
+warm="$work/warm-home"
+for size in "${size_list[@]}"; do
+	case "$case_name" in
+		gen-*)
+			"$root/tests/perf/generate" "$size" >"$work/gen-$size.elm"
+			if [ ! -d "$warm" ]; then
+				cold_home "$warm"
+			fi
+			;;
+		reactor-*)
+			[ "$size" = 14 ] || { echo "adapter: the reactor case has one size, 14 (its packages)" >&2; exit 2; }
+			;;
+		*)
+			echo "adapter: unknown case '$case_name' (expected gen-* or reactor-*)" >&2
+			exit 2
+			;;
+	esac
+
+	cpu="" wall="" alloc="" peak=""
+	# Sample 0 warms up (package artifacts for gen, the file cache for both)
+	# and is not recorded.
+	for ((s = 0; s <= samples; s++)); do
+		dir="$work/$size-$s"
+		stats="$work/stats-$size-$s"
+		out="$dir/out.js"
+		case "$case_name" in
+			gen-*)
+				project_gen "$dir" "$size"
+				home="$warm"
+				set -- src/Gen.elm
+				;;
+			reactor-*)
+				project_reactor "$dir"
+				home="$work/cold-$s"
+				cold_home "$home"
+				set -- src/Deps.elm src/Errors.elm src/Index.elm src/NotFound.elm
+				;;
+		esac
+		if ! compile "$home" "$dir" "$out" "$stats" "$@"; then
+			fail "compiling size $size (sample $s) failed: $(tr '\r' '\n' <"$dir/stderr" | tail -3)"
+			break 2
+		fi
+		case "$case_name" in
+			gen-*) oracle_gen "$out" "$size" || break 2 ;;
+			reactor-*) oracle_reactor "$out" || break 2 ;;
+		esac
+		[ "$s" = 0 ] && continue
+		cpu="$cpu${cpu:+,}$(seconds_ns "$(stat "$stats" total_cpu_seconds)")"
+		wall="$wall${wall:+,}$(seconds_ns "$(stat "$stats" total_wall_seconds)")"
+		alloc="$alloc${alloc:+,}$(stat "$stats" "bytes allocated")"
+		peak="$peak${peak:+,}$(stat "$stats" max_bytes_used)"
+	done
+	rows="$rows${rows:+,}{\"size\":$size,\"samples\":{\"cpu_ns\":[$cpu],\"wall_ns\":[$wall],\"total_bytes\":[$alloc],\"peak_bytes\":[$peak]}}"
+done
+
+if [ "$correct" != true ]; then
+	rows=""
+fi
+printf '{"schema":"performance-measurement/v1","correct":%s,"build_mode":"optimized","allocator_coverage":"GHC runtime statistics for the whole Haskell heap (bytes allocated, max_bytes_used); no native allocations","clock":"GHC runtime total_wall_seconds (monotonic) and total_cpu_seconds, per process; excludes process startup before the runtime","rows":[%s]}\n' "$correct" "$rows"

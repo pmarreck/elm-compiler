@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Prints a generated Elm module for the performance cases.
+#
+# Usage: tests/perf/generate N
+#
+# The module has N functions with annotated, nested, polymorphic lets (the
+# shapes the type solver fixes touched), and a `main` that uses every one of
+# them, so the compiled JavaScript must define all N; tests/perf/adapter
+# counts them to check that the compiler did the work.
+set -euo pipefail
+n="${1:?usage: generate N}"
+case "$n" in
+	'' | *[!0-9]*) echo "generate: N must be a positive integer, got '$n'" >&2; exit 2 ;;
+esac
+[ "$n" -gt 0 ] || { echo "generate: N must be positive" >&2; exit 2; }
+
+echo "module Gen exposing (main)"
+for ((k = 0; k < n; k++)); do
+	cat <<EOF
+
+
+f$k : a -> List b -> ( a, Int )
+f$k x ys =
+    let
+        keep : c -> c
+        keep v =
+            v
+
+        same : a
+        same =
+            keep x
+
+        count : List d -> Int -> Int
+        count list acc =
+            case list of
+                [] ->
+                    acc
+
+                _ :: rest ->
+                    count rest (acc + 1)
+
+        inner =
+            let
+                pair : e -> ( e, e )
+                pair v =
+                    ( v, v )
+            in
+            Tuple.first (pair (count ys 0))
+    in
+    ( same, inner + $k )
+EOF
+done
+cat <<'EOF'
+
+
+main : Program () Int ()
+main =
+    Platform.worker
+        { init = \_ -> ( total, Cmd.none )
+        , update = \_ model -> ( model, Cmd.none )
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+total : Int
+total =
+    List.sum
+EOF
+for ((k = 0; k < n; k++)); do
+	if [ "$k" = 0 ]; then sep='['; else sep=','; fi
+	echo "        $sep Tuple.second (f$k () [])"
+done
+echo "        ]"

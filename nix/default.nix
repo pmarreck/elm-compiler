@@ -1,7 +1,7 @@
 # Builds the Elm compiler from this repository's source and defines the
 # flake's checks. The Haskell side uses the GHC 9.8 package set and the
 # dependency overrides nixpkgs uses for its own Elm.
-{ pkgs }:
+{ pkgs, performanceProfile }:
 let
   inherit (pkgs) lib;
   inherit (pkgs.haskell.lib.compose) doJailbreak overrideCabal;
@@ -231,6 +231,7 @@ in
   devShell = haskellPackages.shellFor {
     packages = p: [ p.elm ];
     nativeBuildInputs = [
+      performanceProfile
       pkgs.cabal-install
       pkgs.cabal2nix
       pkgs.elm2nix
@@ -343,6 +344,29 @@ in
           bash repo/tests/cache/run elm
           bash repo/tests/cache/separate elm
           bash repo/tests/cache/interrupted elm
+          touch "$out"
+        '';
+
+    # tests/perf/adapter's work oracle, which ./big_o and ./bm rely on: the
+    # real compiler is reported correct, compilers that skip work or fail are
+    # not. The measurements themselves run outside the sandbox.
+    perf =
+      pkgs.runCommand "elm-perf-adapter-check"
+        {
+          nativeBuildInputs = [ elm ];
+        }
+        ''
+          ${elmHome}
+          mkdir -p repo/tests/perf repo/tests/compile repo/reactor
+          cp ${../tests/perf/adapter} repo/tests/perf/adapter
+          cp ${../tests/perf/generate} repo/tests/perf/generate
+          cp ${../tests/perf/check} repo/tests/perf/check
+          cp ${compileTestsElmJson} repo/tests/compile/elm.json
+          cp -r ${../reactor/src} repo/reactor/src
+          cp ${../reactor/elm.json} repo/reactor/elm.json
+          chmod -R u+w repo
+          patchShebangs repo/tests/perf
+          bash repo/tests/perf/check elm
           touch "$out"
         '';
 

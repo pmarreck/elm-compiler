@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Wall time of fixed compiles, single-core and 12-core: a generated module and the reactor's 14 packages (performance-profile's bm mode).
+# The cases are in profiling.json and the workloads in tests/perf/adapter.
+#
+# Builds the compiler with Nix, measures it outside the build sandbox, and
+# compares the result with the history in $PERFORMANCE_HISTORY_URL, a file://
+# directory outside this repository. A new hardware cohort reports
+# UNBASELINED until a reviewed run is accepted with
+# `performance-profile accept --run ID --reason ...`.
+#
+# Pin the cases to quiet CPUs with PERFORMANCE_CPUS (a cpulist such as
+# 100-111): on a busy host, other work on the pinned CPUs stretches wall time
+# while CPU time stays the same, and the case is reported INCONCLUSIVE.
+#
+# Usage: ./bm [performance-profile run options]
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+if [ -z "${IN_NIX_SHELL:-}" ]; then
+	echo "heads up: entering nix develop" >&2
+	exec nix develop -c "./${0##*/}" "$@"
+fi
+: "${PERFORMANCE_HISTORY_URL:?set PERFORMANCE_HISTORY_URL to a file:// directory outside this repository}"
+ELM="$(nix build --no-link --print-out-paths .#elm)/bin/elm"
+export ELM
+exec performance-profile run --mode bm "$@"

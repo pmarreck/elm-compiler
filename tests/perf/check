@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Checks tests/perf/adapter's work oracle, which performance-profile relies
+# on: the real compiler must be reported correct, and stub compilers that
+# skip work or fail must be reported incorrect.
+#
+# Usage: tests/perf/check [ELM]
+#
+# ELM defaults to `elm` on PATH. ELM_HOME must hold the pinned packages, as
+# `nix develop` and the Nix check arrange.
+set -euo pipefail
+
+elm="${1:-elm}"
+case "$elm" in
+	*/*) elm="$(cd "$(dirname "$elm")" && pwd -P)/$(basename "$elm")" ;;
+	*) elm="$(command -v "$elm")" ;;
+esac
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+scratch="$(mktemp -d)"
+trap 'rm -r -- "$scratch"' EXIT
+
+fail() {
+	echo "FAIL: $*" >&2
+	exit 1
+}
+
+# correctness ELM CASE SIZES: the adapter's "correct" field.
+correctness() {
+	local out
+	out="$(ELM="$1" PERF_SAMPLES=3 PERFORMANCE_CORES=1 "$root/tests/perf/adapter" "$2" "$3" 0 2>"$scratch/err")" ||
+		fail "the adapter exited with an error for $1: $(cat "$scratch/err")"
+	case "$out" in
+		'{"schema":"performance-measurement/v1","correct":true,'*) echo true ;;
+		'{"schema":"performance-measurement/v1","correct":false,'*) echo false ;;
+		*) fail "the adapter printed something other than a measurement: $out" ;;
+	esac
+}
+
+# A stub that answers --version like the real compiler and then skips work:
+# it writes JavaScript defining only the first generated function.
+cat >"$scratch/skipping-elm" <<EOF
+#!$BASH
+if [ "\$1" = --version ]; then exec "$elm" --version; fi
+for arg in "\$@"; do
+	case "\$arg" in
+		--output=*) echo 'var \$author\$project\$Gen\$f0 = 1;' >"\${arg#--output=}" ;;
+		-t*) printf ' [("bytes allocated", "1")\n ,("max_bytes_used", "1")\n ,("total_cpu_seconds", "0.1")\n ,("total_wall_seconds", "0.1")\n ]\n' >"\${arg#-t}" ;;
+	esac
+done
+EOF
+# A stub that fails every compile.
+cat >"$scratch/failing-elm" <<EOF
+#!$BASH
+if [ "\$1" = --version ]; then exec "$elm" --version; fi
+exit 1
+EOF
+chmod +x "$scratch/skipping-elm" "$scratch/failing-elm"
+
+[ "$(correctness "$elm" gen-check 20,40)" = true ] || fail "the real compiler was reported incorrect on the generated module"
+[ "$(correctness "$scratch/skipping-elm" gen-check 20,40)" = false ] || fail "a compiler that skipped work was reported correct"
+[ "$(correctness "$scratch/failing-elm" gen-check 20,40)" = false ] || fail "a compiler that failed was reported correct"
+[ "$(correctness "$scratch/failing-elm" reactor-check 14)" = false ] || fail "a compiler that failed the reactor build was reported correct"
+echo "the benchmark adapter's work oracle accepts real work and rejects skipped or failed work"
