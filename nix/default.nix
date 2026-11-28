@@ -272,8 +272,8 @@ in
             if [ "$mode" = optimize ]; then flags=--optimize; else flags=; fi
             elm make src/Main.elm $flags --output="$mode.js"
             got="$(node run.js "$mode.js" 3)"
-            if [ "$got" != "3 shapes, area 16" ]; then
-              echo "$mode build printed '$got', expected '3 shapes, area 16'" >&2
+            if [ "$got" != "3 shapes, area 16 (even), triangle 6" ]; then
+              echo "$mode build printed '$got', expected '3 shapes, area 16 (even), triangle 6'" >&2
               exit 1
             fi
           done
