@@ -201,10 +201,14 @@ solve env rank pools state constraint =
 
 
 -- Check that a variable has rank == noRank, meaning that it can be generalized.
+--
+-- A variable whose content is Error took part in a failed unification, which
+-- has already been reported. Rank adjustment can leave it at a nonzero rank,
+-- so it is not checked: crashing here would replace that report.
 isGeneric :: Variable -> IO ()
 isGeneric var =
-  do  (Descriptor _ rank _ _) <- UF.get var
-      if rank == noRank
+  do  (Descriptor content rank _ _) <- UF.get var
+      if rank == noRank || isError content
         then return ()
         else
           do  tipe <- Type.toErrorType var
@@ -215,6 +219,13 @@ isGeneric var =
                 ++
                   "Please create an <http://sscce.org/> and then report it\n\
                   \at <https://github.com/elm/compiler/issues>\n\n"
+
+
+isError :: Content -> Bool
+isError content =
+  case content of
+    Error -> True
+    _ -> False
 
 
 
