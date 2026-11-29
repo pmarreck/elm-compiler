@@ -21,18 +21,12 @@ export const STATUS = { OK: 0, DIV0: 1, DOES_NOT_FIT: 2, INVALID: 3, INEXACT: 4,
 
 const TWO32 = 4294967296;
 
-// The record of canonical parts with safe n and d. n | 0 is n mod 2^32 as
-// a signed word; the high word is below 2^21.
-function encode(p) {
-	const n = p.n, d = p.d;
-	return { n0: n | 0, n1: Math.floor(n / TWO32), n2: 0, n3: 0, d0: d | 0, d1: Math.floor(d / TWO32), d2: 0, d3: 0, e: p.e, s: p.neg ? 1 : 0 };
-}
-
-// Parts of a record whose n and d are safe integers (high words zero and
-// the second word below 2^21), otherwise null.
-function decode(v) {
-	if ((v.n2 | v.n3 | v.d2 | v.d3) !== 0 || (v.n1 >>> 21) !== 0 || (v.d1 >>> 21) !== 0) return null;
-	return { neg: v.s === 1, n: (v.n0 >>> 0) + v.n1 * TWO32, d: (v.d0 >>> 0) + v.d1 * TWO32, e: v.e };
+// The record of the fast path's last answer (fast.mjs R, canonical parts
+// with safe n and d). n | 0 is n mod 2^32 as a signed word; the high word
+// is below 2^21, and zero without a division when n is below 2^32.
+function encode() {
+	const R = F.R, n = R.n, d = R.d;
+	return { n0: n | 0, n1: n < TWO32 ? 0 : Math.floor(n / TWO32), n2: 0, n3: 0, d0: d | 0, d1: d < TWO32 ? 0 : Math.floor(d / TWO32), d2: 0, d3: 0, e: R.e, s: R.neg ? 1 : 0 };
 }
 
 // What a kernel == for Exact compares: the ten words.
@@ -108,8 +102,7 @@ export function load(bytes, options = {}) {
 		const viaModule = (a, b) => { stats.module++; put(A, a); put(B, b); return result(wasm()); };
 		if (!fast) return viaModule;
 		return (a, b) => {
-			const pa = decode(a), pb = pa && decode(b), r = pb && op(pa, pb, L);
-			if (r) { stats.fast++; return { ok: encode(r) }; }
+			if (op(a, b, L)) { stats.fast++; return { ok: encode() }; }
 			return viaModule(a, b);
 		};
 	};
@@ -125,7 +118,7 @@ export function load(bytes, options = {}) {
 		});
 	}
 	const safe = Number.isSafeInteger;
-	const fastOk = (r) => (r ? (stats.fast++, { ok: encode(r) }) : null);
+	const fastOk = (answered) => (answered ? (stats.fast++, { ok: encode() }) : null);
 
 	return {
 		profile: () => ({ ...prof }),
@@ -153,8 +146,8 @@ export function load(bytes, options = {}) {
 		},
 		toFloat(v) {
 			if (fast) {
-				const p = decode(v), r = p && F.toFloat(p);
-				if (r !== null && r !== undefined) { stats.fast++; return { ok: r }; }
+				const r = F.toFloat(v);
+				if (r !== null) { stats.fast++; return { ok: r }; }
 			}
 			return slow(() => {
 				put(A, v);
@@ -176,8 +169,8 @@ export function load(bytes, options = {}) {
 		mulTotal: binary(x.pdea_mul_total, F.mul), divTotal: binary(x.pdea_div_total, F.div),
 		compare(a, b) {
 			if (fast) {
-				const pa = decode(a), pb = pa && decode(b), r = pb && F.compare(pa, pb);
-				if (r !== null && r !== undefined) { stats.fast++; return { ok: r }; }
+				const r = F.compare(a, b);
+				if (r !== null) { stats.fast++; return { ok: r }; }
 			}
 			return slow(() => {
 				put(A, a); put(B, b);
@@ -209,4 +202,4 @@ export function load(bytes, options = {}) {
 }
 
 // Exported for ladder.mjs, which times the bridge piece by piece.
-export const internals = { encode, decode };
+export const internals = { encode };

@@ -48,16 +48,13 @@ export async function run(bytes) {
 
 	for (const [ta, tb] of [["1.25", "0.5"], ["0.1", "0.3"]]) {
 		const a = M.fromString(ta).ok, b = M.fromString(tb).ok;
-		const pa = I.decode(a), pb = I.decode(b), pr = F.add(pa, pb, L);
 		const viaModule = M.add(a, b).ok, viaFast = B.add(a, b).ok;
-		out.checks.push({ name: `${ta} + ${tb}: fast path and module agree`, ok: sameWords(viaModule, viaFast) && sameWords(I.encode(pr), viaFast) });
+		out.checks.push({ name: `${ta} + ${tb}: fast path and module agree`, ok: sameWords(viaModule, viaFast) && F.add(a, b, L) && sameWords(I.encode(), viaFast) });
 		const r = (label, f) => bench(`${ta} + ${tb}: ${label}`, f);
 		const rows = {
-			decode: r("decode both operands", () => (I.decode(a), I.decode(b))),
-			arith: r("fast.add on decoded parts", () => F.add(pa, pb, L)),
-			encode: r("encode the result", () => I.encode(pr)),
-			c1: r("decode + add", () => F.add(I.decode(a), I.decode(b), L)),
-			c2: r("decode + add + encode", () => I.encode(F.add(I.decode(a), I.decode(b), L))),
+			arith: r("fast.add on the records, result in R", () => F.add(a, b, L)),
+			encode: r("encode R as a record", () => I.encode()),
+			c2: r("fast.add + encode", () => (F.add(a, b, L), I.encode())),
 			fast: r("whole fast-path add", () => B.add(a, b)),
 			fastInline: inline(`${ta} + ${tb}: whole fast-path add, inline`, (n) => { let s; for (let i = 0; i < n; i++) s = B.add(a, b); return s; }),
 			boundary: r("call an empty WASM export", () => x.pdea_abi_version()),
@@ -88,7 +85,7 @@ export function format(out) {
 	for (const { name, rows: r } of out.pairs) {
 		const d = (x) => f(Math.max(x, 0)).padStart(7);
 		lines.push(`${name}, fast path, whole ${f(r.fast.ns - h)} net:`);
-		lines.push(`    arithmetic ${d(r.arith.ns - h)}   decode ${d(r.c1.ns - r.arith.ns)}   encode ${d(r.c2.ns - r.c1.ns)}   wrapper and dispatch ${d(r.fast.ns - r.c2.ns)}`);
+		lines.push(`    reading words and arithmetic ${d(r.arith.ns - h)}   encode ${d(r.c2.ns - r.arith.ns)}   wrapper and dispatch ${d(r.fast.ns - r.c2.ns)}`);
 		lines.push(`${name}, module path, whole ${f(r.module.ns - h)} net:`);
 		lines.push(`    JS-WASM boundary ${d(r.boundary.ns - h)}   inside pdea_add ${d(r.call.ns - r.boundary.ns)}   copy in ${d(r.m1.ns - r.call.ns)}   copy out ${d(r.m2.ns - r.m1.ns)}   wrapper and dispatch ${d(r.module.ns - r.m2.ns)}`);
 	}

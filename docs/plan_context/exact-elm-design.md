@@ -91,6 +91,9 @@ shipped:
 - `test.mjs`, 88 checks against BigInt arithmetic, including memory growth
   (`node test.mjs pdea.wasm 8`, `EXACT_FAST_PATH=0` to bypass the fast
   path);
+- `mutants.sh`, which breaks the bridge in 18 ways, one at a time, and
+  requires each to fail the differential or the conformance test
+  (`./mutants.sh e8.wasm e12.wasm`);
 - `differential.mjs`, which runs every operation with and without the fast
   path over the same module and requires identical results
   (`node differential.mjs pdea.wasm [pairs] [seed]`);
@@ -283,6 +286,32 @@ shipped:
     10-word record and the `{ ok }` wrapper). Whole fast-path add,
     timed inline: 38 to 41 ns in Chromium, 47 to 48 ns in node, 133 to
     138 ns in Firefox.
+  - **Fast path reworked (same evening).** `fast.mjs` now reads the
+    record's words directly and writes its answer into one reused object
+    (`R`), and the bridge builds the record from it, skipping the
+    division for values below 2^32. No parts objects or normalized
+    results are allocated any more. Interleaved with the previous version
+    (bench.mjs), the add of 1.25 and 0.5 went from 55 to 58 ns to 34 ns in
+    node, 42 to 43 ns to 35 ns in Chromium and 95 to 104 ns to 85 ns in
+    Firefox; a multiply 22 to 18 ns and a comparison 35 to 29 ns in
+    Chromium. Timed inline, the add takes 27 ns in Chromium (about 34
+    times a Float add), 37 ns in node and 76 ns in Firefox. perf on node:
+    garbage collection fell from about 15% to 10%; `normalize` is still
+    not inlined (20%), and building the 10-word record is now 11 to 21 ns
+    of the add (ladder.mjs), which only a smaller representation would
+    remove. The conformance test gained small subtraction, division and
+    comparison checks (95 in all), and `mutants.sh` breaks the bridge 18
+    ways (the twelve above adapted, plus a lost sign flip in subtraction,
+    a stale result, a dropped high word and three missed rebuilds after
+    memory growth); each is caught. The differential found no difference
+    in 224,390 (e8, seed 13) and 224,648 (e12, seed 14) cases.
+  - **Tried and rejected:** one function per arithmetic operation instead
+    of one factory making all eight, so that V8 keeps separate type
+    feedback for each. It was slower: the add went from 35 ns to 48 to
+    54 ns in node and from 83 to 90 ns to 102 to 117 ns in Firefox, with
+    Chromium unchanged. That is probably
+    because each function then also holds the module path's copying,
+    which competes with the arithmetic for V8's inlining budget.
   - These runs were on a loaded host (load average 63 to 142 from other
     work); the percentages and the inline Float figures are stable, the
     absolute times are approximate.

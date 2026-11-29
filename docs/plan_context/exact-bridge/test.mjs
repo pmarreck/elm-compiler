@@ -42,6 +42,16 @@ check("-1/-3 == 1/3", eq(ok(E.fromFraction(-1, -3), "-1/-3"), third));
 check("1/-3 == negate 1/3", eq(ok(E.fromFraction(1, -3), "1/-3"), E.negate(third)));
 check("negate 0 == 0", eq(E.negate(zero), zero) && eq(ok(E.fromFraction(0, -5), "0/-5"), zero));
 check("abs (negate 1/3) == 1/3", eq(E.abs(E.negate(third)), third));
+// Small subtraction, division and comparison, including the shortcuts for
+// zero operands, against values worked out here.
+check("1.25 - 0.5 = 3/4", eqRat(value(ok(E.sub(s("1.25"), s("0.5")), "sub")), [3n, 4n]));
+check("0.5 - 1.25 = -3/4", eqRat(value(ok(E.sub(s("0.5"), s("1.25")), "sub")), [-3n, 4n]));
+check("1/3 - 0 = 1/3 and 0 - 1/3 = -1/3", eqRat(value(ok(E.sub(third, zero), "sub")), [1n, 3n]) && eqRat(value(ok(E.sub(zero, third), "sub")), [-1n, 3n]));
+check("1/3 - 1/3 = 0", eq(ok(E.sub(third, third), "sub"), zero));
+check("0.75 / 0.25 = 3", eqRat(value(ok(E.div(s("0.75"), s("0.25")), "div")), [3n, 1n]));
+check("1/3 / -2 = -1/6", eqRat(value(ok(E.div(third, ok(E.fromInt(-2), "-2")), "div")), [-1n, 6n]));
+check("compare 0.5 1.25 = -1, compare -1/3 1/3 = -1, compare 1/3 1/3 = 0",
+	E.compare(s("0.5"), s("1.25")).ok === -1 && E.compare(E.negate(third), third).ok === -1 && E.compare(third, third).ok === 0);
 // Pairs of canonical values that differ in exactly one of the ten words.
 const one1 = (neg, n, d, e) => ok(E.fromParts(neg, n, d, e), `${n}/${d}`);
 const base = one1(false, 1n, 1n, 0);
