@@ -14,3 +14,7 @@ travis.log
 # Nix build output links
 result
 result-*
+
+# Untracked working material kept on disk: run archives, drafts awaiting
+# approval and benchmark scratch. Never published.
+/local/
