@@ -1,5 +1,5 @@
 // Runs bench.mjs in a headless browser and prints its results.
-// Usage: node browser.mjs [--bench=bench.mjs|ladder.mjs] MODULE.wasm chromium|firefox [BROWSER_EXECUTABLE]
+// Usage: node browser.mjs [--bench=bench.mjs|ladder.mjs] MODULE.wasm chromium|firefox|webkit [BROWSER_EXECUTABLE]
 //
 // Serves this directory's bridge files and the module on 127.0.0.1 only, with
 // the cross-origin isolation headers that give performance.now() its finest
@@ -7,6 +7,10 @@
 // browser may refuse to compile a large module synchronously. The browser
 // gets a fresh profile in the system temp directory, removed afterwards.
 // Cap its memory from outside, for example with systemd-run -p MemoryMax=.
+//
+// webkit means WebKitGTK's MiniBrowser (libexec/webkitgtk-6.0/MiniBrowser),
+// which runs JavaScriptCore, Safari's engine. It has no headless mode, so
+// give it a display that nobody sees: xvfb-run -a node browser.mjs ...
 
 import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -17,8 +21,8 @@ import { spawn } from "node:child_process";
 const argv = process.argv.slice(2), benchArg = argv.find((a) => a.startsWith("--bench="));
 const benchFile = benchArg ? benchArg.slice(8) : "bench.mjs";
 const [wasmPath, kind, exe = kind] = argv.filter((a) => a !== benchArg);
-if (!wasmPath || !["chromium", "firefox"].includes(kind) || !["bench.mjs", "ladder.mjs"].includes(benchFile)) {
-	console.error("usage: node browser.mjs [--bench=bench.mjs|ladder.mjs] MODULE.wasm chromium|firefox [BROWSER_EXECUTABLE]");
+if (!wasmPath || !["chromium", "firefox", "webkit"].includes(kind) || !["bench.mjs", "ladder.mjs"].includes(benchFile)) {
+	console.error("usage: node browser.mjs [--bench=bench.mjs|ladder.mjs] MODULE.wasm chromium|firefox|webkit [BROWSER_EXECUTABLE]");
 	process.exit(2);
 }
 const here = dirname(fileURLToPath(import.meta.url));
@@ -75,6 +79,9 @@ server.listen(0, "127.0.0.1", () => {
 	if (kind === "chromium") {
 		args = ["--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions",
 			"--disable-background-networking", "--disable-component-update", "--disable-sync", "--metrics-recording-only", url];
+	} else if (kind === "webkit") {
+		// Software rendering: the display is virtual and has no GPU.
+		args = [`--profile-dir=${profile}`, "--hardware-acceleration-policy=never", url];
 	} else {
 		// No telemetry, updates or remote services in the throwaway profile.
 		writeFileSync(join(profile, "user.js"), [

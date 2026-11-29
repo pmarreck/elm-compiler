@@ -17,9 +17,14 @@ literals and operators do not change. Nothing here is built yet.
 - Elm's generated JavaScript initializes synchronously (`Elm.Main.init`
   returns the app at once), while browsers may refuse to compile a WASM
   module synchronously on the main thread above a small size (Chrome once
-  enforced a 4 KB limit). Measured on 2026-11-28: headless Chromium 158 and
-  Firefox 160 compile and instantiate the 116.5 KB module synchronously on
-  the main thread (see Browsers below). Safari is untested.
+  enforced a 4 KB limit). Measured on 2026-11-28: headless Chromium 158,
+  Firefox 160 and WebKitGTK 2.54.2 (JavaScriptCore, Safari's engine) compile
+  and instantiate the 116.5 KB module synchronously on the main thread (see
+  Browsers and WebKit below). Safari itself, on Apple hardware, is untested.
+- Safari's Lockdown Mode turns WebAssembly off entirely, on iPhones too:
+  `WebAssembly` is undefined, and since iOS 17.4 a per-site exception
+  reportedly no longer brings it back (WebKit bug 273824). Bitwarden's
+  help pages say the same for its web vault. See question 4.
 
 ## Proposal
 
@@ -45,9 +50,12 @@ literals and operators do not change. Nothing here is built yet.
    changes. If not, programs that use Exact need one asynchronous step
    before `init`; the generated code would expose a promise to await, and
    only those programs would change. This is the main open question and
-   depends on the module size pdea reports. Current Chromium and Firefox
-   compile the 116.5 KB module synchronously (Browsers, below); Safari is
-   the remaining unknown.
+   depends on the module size pdea reports. Current Chromium, Firefox and
+   WebKit (Safari's engine, run on Linux) compile the 116.5 KB module
+   synchronously, in about 1 to 4 ms (Browsers and WebKit, below), so the
+   evidence favors instantiating on first use with no bootstrap step. Apple
+   hardware is not yet confirmed. Where WebAssembly is missing, see
+   question 4.
 5. **API (checked, phase A):** `fromString`, `fromInt`, `fromFraction`,
    `fromFloat`, `toString`, `toFloat`, `add`, `sub`, `mul`, `div`,
    `compare`, `negate`, `abs`, with an `Error` type (`DivisionByZero`,
@@ -72,6 +80,15 @@ literals and operators do not change. Nothing here is built yet.
 2. The package's name.
 3. If synchronous compilation is not possible at the module's size, is a
    one-line asynchronous bootstrap acceptable for programs that use Exact?
+4. Where WebAssembly is unavailable (Safari's Lockdown Mode, on Macs,
+   iPhones and iPads), what should a program that uses Exact do? Options:
+   fail at startup with a clear message; start, and have every Exact
+   function return an error such as `Unavailable`; or carry a complete
+   JavaScript implementation as a fallback, which is a second
+   implementation to keep identical, the thing the design avoids by letting
+   the module alone decide rounding and errors. Recommendation: fail at
+   startup with a clear message, since a game cannot run without its
+   numbers and an error mid-game is worse.
 
 ## Findings from pdea's ABI version 2 (2026-11-28)
 
@@ -99,10 +116,12 @@ shipped:
   (`node differential.mjs pdea.wasm [pairs] [seed]`);
 - `bench.mjs`, checked timings of the bridge and of compiling the module
   (`node bench.mjs pdea.wasm`), and `browser.mjs`, which runs it in a
-  headless browser (`node browser.mjs [--bench=ladder.mjs] pdea.wasm chromium|firefox`);
+  headless browser (`node browser.mjs [--bench=ladder.mjs] pdea.wasm chromium|firefox|webkit [EXE]`;
+  WebKit's MiniBrowser needs `xvfb-run`);
 - `ladder.mjs`, which times each piece of an operation alone and
-  cumulatively, with a Float add timed inline as the baseline
-  (`node ladder.mjs pdea.wasm`), and `perf-loop.mjs`, which repeats one
+  cumulatively, with a Float add timed inline as the baseline and the
+  whole fast-path add timed inline with every result kept, as a program
+  keeps them (`node ladder.mjs pdea.wasm`), and `perf-loop.mjs`, which repeats one
   operation for a profiler;
 - `rounding-sim.mjs`, which compares rounding targets on game-like loops
   (`node rounding-sim.mjs exact128-e8.wasm [steps]`).
@@ -295,7 +314,10 @@ shipped:
     node, 42 to 43 ns to 35 ns in Chromium and 95 to 104 ns to 85 ns in
     Firefox; a multiply 22 to 18 ns and a comparison 35 to 29 ns in
     Chromium. Timed inline, the add takes 27 ns in Chromium (about 34
-    times a Float add), 37 ns in node and 76 ns in Firefox. perf on node:
+    times a Float add), 37 ns in node and 76 ns in Firefox, but that loop
+    let the engine skip building results nothing read; with every result
+    kept, as a program keeps them, it is 34 to 35 ns in Chromium (see
+    WebKit below). perf on node:
     garbage collection fell from about 15% to 10%; `normalize` is still
     not inlined (20%), and building the 10-word record is now 11 to 21 ns
     of the add (ladder.mjs), which only a smaller representation would
@@ -315,6 +337,68 @@ shipped:
   - These runs were on a loaded host (load average 63 to 142 from other
     work); the percentages and the inline Float figures are stable, the
     absolute times are approximate.
+- **WebKit, and four engines at b0f7ccad (2026-11-28, 21:25 to 21:35
+  EST).** `browser.mjs` now also drives WebKitGTK 2.54.2's MiniBrowser
+  (nixpkgs `webkitgtk_6_0`), which runs JavaScriptCore and WebCore,
+  Safari's engine. MiniBrowser has no headless mode, so it runs under
+  `xvfb-run`, with each run's memory capped:
+
+  ```sh
+  systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 \
+    xvfb-run -a node browser.mjs pdea.wasm webkit "$WEBKITGTK/libexec/webkitgtk-6.0/MiniBrowser"
+  ```
+
+  It compiled and instantiated both builds (exact128-e8 and e12)
+  synchronously on the main thread, cross-origin isolated, and every check
+  passed. Chrome and Firefox on iPhones and iPads use the same engine
+  (outside some EU versions), so this is the first evidence for iPhones
+  too. It is not Apple's build, CPU or iOS policies, so Safari on Apple
+  hardware stays unconfirmed. Three interleaved runs per engine for the
+  bench rows (host load 7 to 17), two for the ladder rows (load 13 to 16,
+  and about 46 for the kept rows); medians, as ranges over runs:
+
+  | Operation | node 24 | Chromium 158 | Firefox 160 | WebKitGTK 2.54.2 |
+  |---|---|---|---|---|
+  | synchronous compile, the page's first | 0.4 to 0.6 ms | 0.9 to 3.4 ms | 3.4 to 17 ms | 3.3 to 3.9 ms |
+  | synchronous instance | 0.1 ms | 0.1 to 0.7 ms | 0.1 to 1.5 ms | 0.1 to 0.2 ms |
+  | Float add, inline (ladder) | not run | 0.7 to 0.8 ns | 1.5 to 1.6 ns | 0.7 to 0.8 ns |
+  | 1.25 + 0.5, fast path, inline, each result kept (ladder) | not run | 34 to 35 ns | 79 to 80 ns | 47 to 60 ns |
+  | 1.25 + 0.5, fast path | 34 ns | 35 to 36 ns | 82 to 85 ns | 57 ns |
+  | 1.25 + 0.5, through the module | 128 to 132 ns | 127 to 132 ns | 165 to 168 ns | 161 to 173 ns |
+  | `pdea_add` alone, operands in place (ladder) | not run | 92 to 95 ns | 101 ns | 93 to 95 ns |
+  | 1.25 * 0.5, fast path | 38 to 39 ns | 17 to 18 ns | 61 to 64 ns | 43 to 44 ns |
+  | compare 1.25 0.5, fast path | 33 ns | 29 ns | 50 to 51 ns | 36 to 40 ns |
+  | 0.1 + 0.3, fast path | 41 to 63 ns | 37 to 45 ns | 97 to 115 ns | 65 to 67 ns |
+  | 0.1 + 0.3, through the module | 135 to 141 ns | 127 to 138 ns | 178 to 179 ns | 185 to 197 ns |
+  | `equal` | 5.2 to 5.3 ns | 4.9 ns | 19 to 20 ns | 17 to 18 ns |
+  | wide + 0.5 (61-bit numerator), module | 257 to 260 ns | 246 to 252 ns | 292 to 320 ns | 320 to 323 ns |
+  | sub A B, total, rounds | 14.3 to 14.7 ms | 13.8 to 13.9 ms | 16.8 to 17.2 ms | 13.6 ms |
+
+  - **Startup.** The page's first synchronous compile took 3.3 to 3.9 ms
+    in WebKit. WebKit's first launch of the session (a trial run before
+    the series) and Firefox's first run in the series took about 17 ms,
+    later runs 3 to 4 ms, which looks like a cold start rather than a cost
+    per page. A program pays it once, when the module loads.
+  - **Results kept.** A new ladder rung keeps every result where the
+    engine cannot see it go unused, as compiled Elm keeps its results (in
+    the model, a list). The older inline rung overwrote a local, which let
+    the engine skip building them. Keeping them costs 6 to 8 ns in
+    Chromium, 2 to 23 ns in Firefox and 12 to 24 ns in JavaScriptCore, so
+    the kept figures are the ones a program pays: the fast-path add is
+    about 45 times a Float add in Chromium, 50 in Firefox and 60 to 85 in
+    WebKit.
+  - **Harness.** Rows not marked as ladder rows go through `bench()`,
+    which costs about 5 ns per call in V8 and SpiderMonkey but only 1 ns in
+    JavaScriptCore, which inlines the harness's closure.
+  - **Where WebKit differs.** `pdea_add` itself takes about as long in all
+    three browsers (92 to 101 ns on small operands), so pdea's code runs
+    equally fast. The JavaScript around it is slower in JavaScriptCore than
+    in V8: entering WASM costs 8 to 12 ns against 3 to 4 ns, and the fast
+    path's arithmetic about 33 to 41 ns against 16 to 33 ns (ladder
+    differences, so estimates). Rounding was slightly the fastest there.
+  - Firefox put one ladder run's fast-path add through the harness at
+    123 ns and the other at 89 ns; it sometimes settles into a slower mode
+    for a whole process, so its single runs vary.
 - **Profiling recipe.** perf comes from nixpkgs (`nix build nixpkgs#perf`).
   On this host only user-space events and no call graphs are allowed
   (`perf_event_paranoid` 2), which self time per symbol does not need:
@@ -338,7 +422,8 @@ shipped:
   `gzip -9`). Question 3 above (an asynchronous step before `init`) is
   less pressing: pdea's note that the module is past what browsers
   compile synchronously on the main thread does not hold for current
-  Chromium and Firefox. Safari remains to check.
+  Chromium and Firefox, nor for WebKit, Safari's engine (above). Apple
+  hardware remains to check.
 ## Rounding target (owner question, 2026-11-28 11:56)
 
 The owner asked whether total operations could round to the closest value

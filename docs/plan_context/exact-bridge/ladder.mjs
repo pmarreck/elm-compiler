@@ -8,12 +8,18 @@
 // The Float add and one bridge add are also timed inline, as the loop's own
 // body, with no call per iteration, which is how compiled Elm runs a Float
 // add. Rungs run in the order listed; they share the JIT's type feedback.
+//
+// An inline loop that overwrites a local lets the JIT skip building results
+// that nothing reads. Compiled Elm keeps its results (in the model, a list),
+// so the "each result kept" rung stores every one where the JIT cannot see
+// it go unused, as bench() does.
 
 import { load, internals as I } from "./exact-bridge.mjs";
 import * as F from "./fast.mjs";
 import { bench } from "./bench.mjs";
 
 const now = () => performance.now();
+let kept;
 
 // Median nanoseconds per iteration of runN(n), which loops n times inline.
 function inline(label, runN) {
@@ -57,6 +63,7 @@ export async function run(bytes) {
 			c2: r("fast.add + encode", () => (F.add(a, b, L), I.encode())),
 			fast: r("whole fast-path add", () => B.add(a, b)),
 			fastInline: inline(`${ta} + ${tb}: whole fast-path add, inline`, (n) => { let s; for (let i = 0; i < n; i++) s = B.add(a, b); return s; }),
+			fastInlineKept: inline(`${ta} + ${tb}: whole fast-path add, inline, each result kept`, (n) => { for (let i = 0; i < n; i++) kept = B.add(a, b); return kept; }),
 			boundary: r("call an empty WASM export", () => x.pdea_abi_version()),
 			call: r("pdea_add, operands in place", () => x.pdea_add()),
 			copyIn: r("copy both operands in", () => { put(offsets.A, a); put(offsets.B, b); }),
