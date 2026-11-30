@@ -18,3 +18,6 @@ result-*
 # Untracked working material kept on disk: run archives, drafts awaiting
 # approval and benchmark scratch. Never published.
 /local/
+
+# session handoff docs (skill: handoff)
+HANDOFF*
