@@ -31,6 +31,8 @@ the compiler's source, so it can be read or applied on its own.
 | [`c8d44fbf`](https://github.com/pmarreck/elm-compiler/commit/c8d44fbf6012247816a20f8a5500e6d40c8711d5) | not filed | `d.dat` is written before the build starts instead of in a background thread that races with the build's own write of it (a crash, or a `d.dat` without its compiled modules) |
 | [`f4ccbc8a`](https://github.com/pmarreck/elm-compiler/commit/f4ccbc8a92aaca8c29bc721746470a9c9daa5538) | #2365 | The first definition of each recursive group is optimized and generated again, as in 0.19.3 |
 | [`75340ed8`](https://github.com/pmarreck/elm-compiler/commit/75340ed8c37cceb02a35914ea4a673d50c877b8b) | #2370 | Unifying two extensible records that each add a field gives each extension the other record's fields, as in 0.19.3 |
+| [`e7c0d3e0`](https://github.com/pmarreck/elm-compiler/commit/e7c0d3e0979f6ea5c4713f396f11e6f7c3d82d61) | not filed | New in 0.19.4-beta: a definition with arguments annotated with a parameterized function type alias (`idInt : Endomorphism Int`) segfaulted; its argument types now get the alias's arguments substituted, and alias expansion no longer substitutes extension types twice |
+| [`f07729d3`](https://github.com/pmarreck/elm-compiler/commit/f07729d31aaa7aa3a5b2c382a41195204d9a0929) | not filed | New in 0.19.4-beta: a type exposed both directly and through an alias that only renames it was reported as ambiguous; names that resolve to the same custom type now merge, and different types stay ambiguous |
 
 `30a57c81` also fixes #2066, #2146 and #2153 by itself; `92dc766f` is the
 smaller, direct fix for them. The earlier fixes for 0.19.3 (`7c40401b`,
