@@ -177,9 +177,9 @@ canTypedArgs env name arg args srcType =
   where
     unroll p ps tipe i revs =
       case tipe of
-        I.TLambda t x xs               -> gather ps x xs (Index.next i) (canArg i t p) revs
-        I.TAlias _ _ _ _ (I.Aliased t) -> unroll p ps t i revs
-        I.TVar _                       -> tooShort i
+        I.TLambda t x xs    -> gather ps x xs (Index.next i) (canArg i t p) revs
+        I.TAlias _ _ _ xs t -> unroll p ps (I.dealias xs t) i revs
+        I.TVar _            -> tooShort i
         I.TType _ _ _ _                -> tooShort i
         I.TUnit                        -> tooShort i
         I.TPair _ _                    -> tooShort i
