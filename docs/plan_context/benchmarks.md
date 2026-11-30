@@ -255,6 +255,24 @@ the same or within 0.7% (GHC samples it at major collections). The change
 only substitutes alias arguments where they were missed and stops
 substituting twice, so none of these workloads does more work.
 
+## Equivalent re-exported aliases (2026-11-30)
+
+5618d89f against the build before it (45150c26's compiler, unchanged
+through 74a9cfde), same setup as the previous section. Ratios are candidate
+/ base medians, 1 core / 12 cores:
+
+| workload | allocation | wall time |
+|---|---|---|
+| gen 200 | 0.99999 / 1.00003 | 0.946 / 1.078 |
+| gen 1600 | 1.00001 / 1.00001 | 0.957 / 1.038 |
+| reactor | 1.00004 / 1.00011 | 0.964 / 0.976 |
+| alias 10 | 0.99996 / 0.99992 | 0.984 / 1.008 |
+| alias 14 | 0.99999 / 0.99998 | 1.002 / 1.036 |
+
+No regression: allocation within 0.011%, wall-time ratios inside the
+overlapping sample ranges, peak memory within 1.3%. The new comparison runs
+only when two imports expose a type under the same name.
+
 ## Benchmark rules after the out-of-memory kills (2026-11-27)
 
 The first queue of 0.19.4 comparisons ran the stock beta on quiet_depths,

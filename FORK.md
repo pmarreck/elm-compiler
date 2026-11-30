@@ -112,6 +112,21 @@ lists them with the issues they fix.
   also looked up already-substituted type variables a second time; it now
   leaves them alone. Both pieces of code are new in 0.19.4-beta (no
   upstream issue). `tests/compile/run` covers both.
+- **A type imported both directly and through an alias of it is not
+  ambiguous.** 0.19.4-beta reports AMBIGUOUS when one import exposes a
+  custom type and another exposes an alias that only renames it, such as
+  `import Inner exposing (Thing(..))` with `import Outer exposing (Thing)`
+  where `Outer` has `type alias Thing = Inner.Thing`. elm-review 2.16.6's
+  `Review.Test` imports `ReviewError` this way, and Elm 0.19.1 to 0.19.3
+  compile it. This fork treats names that resolve to the same custom type
+  as one type: an alias qualifies when its body is that type applied to the
+  alias's own parameters in order, also through chains of such aliases.
+  Different types with the same name stay ambiguous, as in 0.19.4-beta, and
+  so do record aliases with the same fields and aliases that reorder or fix
+  parameters. (0.19.3 accepted some different same-named types depending on
+  import order: an explicit `exposing (Thing)` replaced an earlier import of
+  the name, while the reverse order was reported as ambiguous.) No upstream
+  issue.
 - **Compiled code is kept apart from stock Elm's.** The compiler reports
   upstream's version (see Requirements), and stock Elm names its compiled
   caches after the version alone, reusing whatever any compiler of that
