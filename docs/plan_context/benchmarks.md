@@ -232,6 +232,29 @@ generation now finishes before the build starts. Wall-time ratios (0.91
 to 1.07) are inside the overlapping sample ranges, peak memory and
 growth are unchanged.
 
+## Function type alias annotations (2026-11-30)
+
+45150c26 against the build before it (bb1c8a18, same compiler source as
+ea649f37), through tests/perf/adapter for gen and reactor and the same
+compile step for the alias chain of alias-chains.md (offline, `+RTS -M16g`,
+a fresh project per sample, warm package artifacts). Two rounds of 3
+samples per compiler, alternating, pinned to CPU 100 and to CPUs 100-111.
+Ratios are candidate / base medians, 1 core / 12 cores:
+
+| workload | allocation | wall time |
+|---|---|---|
+| gen 200 | 0.99998 / 1.00001 | 0.938 / 1.057 |
+| gen 1600 | 1.00000 / 1.00000 | 1.038 / 1.014 |
+| reactor | 0.99999 / 0.99999 | 0.976 / 0.955 |
+| alias 10 | 0.99997 / 1.00004 | 0.893 / 0.989 |
+| alias 14 | 1.00001 / 1.00000 | 0.960 / 0.999 |
+
+No regression: allocation is unchanged to the fourth decimal, every
+wall-time ratio is inside the overlapping sample ranges, and peak memory is
+the same or within 0.7% (GHC samples it at major collections). The change
+only substitutes alias arguments where they were missed and stops
+substituting twice, so none of these workloads does more work.
+
 ## Benchmark rules after the out-of-memory kills (2026-11-27)
 
 The first queue of 0.19.4 comparisons ran the stock beta on quiet_depths,

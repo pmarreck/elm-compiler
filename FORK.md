@@ -101,6 +101,17 @@ lists them with the issues they fix.
   `hurtHull : { a | hull : Float } -> { a | hull : Float }` grew the
   records until memory ran out (elm/compiler #2370). This fork builds them
   as 0.19.3 did.
+- **A definition annotated with a function type alias no longer crashes the
+  compiler.** In 0.19.4-beta, a function with arguments whose annotation is
+  a parameterized alias of a function type, such as `idInt : Endomorphism Int`
+  with `type alias Endomorphism a = a -> a`, made the compiler segfault: the
+  arguments were typed from the alias's body without substituting the
+  alias's arguments. This fork substitutes them, so such a definition
+  compiles and a type error in it is reported as a TYPE MISMATCH. Expanding
+  an extensible record alias whose extension is itself a record or an alias
+  also looked up already-substituted type variables a second time; it now
+  leaves them alone. Both pieces of code are new in 0.19.4-beta (no
+  upstream issue). `tests/compile/run` covers both.
 - **Compiled code is kept apart from stock Elm's.** The compiler reports
   upstream's version (see Requirements), and stock Elm names its compiled
   caches after the version alone, reusing whatever any compiler of that
