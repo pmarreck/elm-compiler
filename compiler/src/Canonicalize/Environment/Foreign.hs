@@ -96,11 +96,11 @@ merge :: State -> State -> State
 merge (State vs1 ts1 cs1 bs1 qvs1 qts1 qcs1) (State vs2 ts2 cs2 bs2 qvs2 qts2 qcs2) =
   State
     { _vals    = Map.unionWith Env.mergeValues vs1 vs2
-    , _types   = Map.unionWith Env.mergeTypes  ts1 ts2
+    , _types   = Map.unionWithKey Env.mergeTypeNames ts1 ts2
     , _ctors   = Map.unionWith Env.mergeTypes  cs1 cs2
     , _binops  = Map.union bs1 bs2
     , _q_vals  = Map.unionWith (Map.unionWith Env.mergeValues) qvs1 qvs2
-    , _q_types = Map.unionWith (Map.unionWith Env.mergeTypes ) qts1 qts2
+    , _q_types = Map.unionWith (Map.unionWithKey Env.mergeTypeNames) qts1 qts2
     , _q_ctors = Map.unionWith (Map.unionWith Env.mergeTypes ) qcs1 qcs2
     }
 
