@@ -1,0 +1,15 @@
+-- TYPE MISMATCH -- cases/FunctionAliasAnnotationMismatch.elm:15:5
+
+Something is off with the body of the `bad` definition:
+
+15|     String.fromInt x
+        ^^^^^^^^^^^^^^^^
+This `fromInt` call produces:
+
+    String
+
+But the type annotation on `bad` says it should be:
+
+    Int
+
+Hint: Want to convert a String into an Int? Use the String.toInt function!
