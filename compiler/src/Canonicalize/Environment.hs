@@ -14,6 +14,7 @@ module Canonicalize.Environment
   --
   , mergeValues
   , mergeTypes
+  , mergeTypeNames
   --
   , withType
   , withTypeQual
@@ -27,12 +28,15 @@ module Canonicalize.Environment
 
 import qualified Data.Map.Strict as Map
 
+import qualified Array as A
+
 import qualified AST.Canonical as Can
 import qualified AST.Prim.Module as Module
 import qualified AST.Prim.Name as N
 import qualified AST.Prim.Operator as Op
 import qualified AST.Prim.Tag as Tag
 import qualified AST.Prim.TypeMask as M
+import qualified AST.Prim.TypeIndex as Index
 import qualified AST.Prim.TypeName as T
 import qualified Elm.Interface as I
 import qualified Elm.ModuleName as ModuleName
@@ -162,6 +166,38 @@ mergeTypes tipe1 tipe2 =
         Types amb2 -> Types $ Amb.merge amb1 amb2
   where
     go (ModuleName.Canonical _ h) = h
+
+
+-- Type aliases which only re-export a union are the same type, even when
+-- imported from different modules. Keep constructors in their own namespace:
+-- record aliases and aliases that specialize or reorder parameters do not
+-- qualify for this equivalence.
+mergeTypeNames :: T.Name -> Type UnionInfo AliasInfo -> Type UnionInfo AliasInfo -> Type UnionInfo AliasInfo
+mergeTypeNames name tipe1 tipe2 =
+  case (unionIdentity name tipe1, unionIdentity name tipe2) of
+    (Just identity1, Just identity2) | identity1 == identity2 -> tipe1
+    _ -> mergeTypes tipe1 tipe2
+
+
+unionIdentity :: T.Name -> Type UnionInfo AliasInfo -> Maybe (ModuleName.Canonical, T.Name, Int)
+unionIdentity name info =
+  case info of
+    Union home (UnionInfo _ (Arity arity)) ->
+      Just (home, name, arity)
+
+    Alias _ (AliasInfo _ (Arity arity) (I.Aliased tipe)) ->
+      let
+        parameters = A.fromList [ I.TVar (Index.Index i) | i <- [0 .. arity - 1] ]
+        go t =
+          case t of
+            I.TAlias _ _ _ args aliased -> go (I.dealias args aliased)
+            I.TType home original _ args | args == parameters -> Just (home, original, arity)
+            _ -> Nothing
+      in
+      go tipe
+
+    Types _ ->
+      Nothing
 
 
 
